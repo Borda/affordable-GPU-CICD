@@ -95,21 +95,21 @@ def _save_log(text: str) -> None:
         sys.exit(f"{LOG_FILE.parent} must not be a symlink.")
     LOG_FILE.parent.mkdir(exist_ok=True)
     LOG_FILE.unlink(missing_ok=True)
-    LOG_FILE.write_text(text, encoding="utf-8")
+    # Mode "x" creates the file or fails, so a symlink that reappears here is not followed either.
+    with LOG_FILE.open("x", encoding="utf-8") as file:
+        file.write(text)
 
 
 @app.local_entrypoint()
 def main(test_path: str = "tests/", pytest_args: str = "-v") -> None:
     """Start the remote run, save its log and exit with pytest's exit code."""
-    # Replaced below. It stays if the remote call raises, so a log from an earlier run is never reported.
-    _save_log("ERROR: the Modal run did not finish, so it returned no test output.\n")
-
     try:
+        # Replaced below. It stays if the remote call raises, so a log from an earlier run is never reported.
+        _save_log("ERROR: the Modal run did not finish, so it returned no test output.\n")
         returncode, output = run_tests.remote(test_path=test_path, pytest_args=pytest_args)
+        _save_log(output)
+        print(f"Exit code {returncode}, log saved to {LOG_FILE}")
+        if returncode:
+            sys.exit(returncode)
     except KeyboardInterrupt:
         sys.exit(130)  # Modal would end with a success code
-
-    _save_log(output)
-    print(f"Exit code {returncode}, log saved to {LOG_FILE}")
-    if returncode:
-        sys.exit(returncode)

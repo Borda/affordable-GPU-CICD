@@ -142,6 +142,42 @@ def test_log_does_not_overwrite_symlink_target(runner: ModuleType, tmp_path: Pat
     assert runner.LOG_FILE.read_text(encoding="utf-8") == "new log"
 
 
+@pytest.mark.parametrize("interrupted_save", [1, 2])
+def test_interrupted_log_save_exits_nonzero(
+    runner: ModuleType, monkeypatch: pytest.MonkeyPatch, interrupted_save: int
+) -> None:
+    saved: list[str] = []
+
+    def save(text: str) -> None:
+        saved.append(text)
+        if len(saved) == interrupted_save:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(runner, "_save_log", save)
+    monkeypatch.setattr(runner, "run_tests", SimpleNamespace(remote=lambda **_: (1, "1 failed")))
+    with pytest.raises(SystemExit) as error:
+        runner.main("tests/", "-v")
+    assert error.value.code == 130
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs symlinks")
+def test_symlink_recreated_during_save_is_not_followed(
+    runner: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    private = tmp_path / "private"
+    private.write_text("keep", encoding="utf-8")
+    unlink = Path.unlink
+
+    def unlink_then_recreate(path: Path, missing_ok: bool = False) -> None:
+        unlink(path, missing_ok=missing_ok)
+        path.symlink_to(private)
+
+    monkeypatch.setattr(Path, "unlink", unlink_then_recreate)
+    with pytest.raises(FileExistsError):
+        runner._save_log("new log")
+    assert private.read_text(encoding="utf-8") == "keep"
+
+
 def test_exits_with_remote_exit_code(runner: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(runner, "run_tests", SimpleNamespace(remote=lambda **_: (5, "no tests ran")))
 
