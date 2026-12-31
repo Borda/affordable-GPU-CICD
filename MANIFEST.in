@@ -1,0 +1,2 @@
+# Needs .modal/test_runner.py, which is not part of the package.
+exclude tests/test_modal_runner.py

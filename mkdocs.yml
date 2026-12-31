@@ -1,0 +1,30 @@
+site_name: Affordable GPU CI
+site_description: Run GPU tests on Modal from GitHub Actions, triggered by a pull-request label.
+repo_url: https://github.com/Borda/affordable-GPU-CICD
+repo_name: Borda/affordable-GPU-CICD
+
+theme:
+  name: material
+  features:
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - pymdownx.superfences
+
+nav:
+  - Home: index.md
+  - Setup: setup.md
+  - Workflows: workflows.md
+  - Modal runner: runner.md

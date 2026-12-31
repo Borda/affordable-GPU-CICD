@@ -1,24 +1,24 @@
 [build-system]
+build-backend = "setuptools.build_meta"
 requires = [
-  "setuptools>=61.0",
+  "setuptools>=77.0.3",
   "wheel",
 ]
-build-backend = "setuptools.build_meta"
 
 [project]
 name = "sample-pkg"
 description = "Sample sandbox package for GPU CI testing with Modal."
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.9"
 authors = [
   { name = "Jiri Borovec" },
 ]
+requires-python = ">=3.9"
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
   "Operating System :: OS Independent",
-  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.9",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
@@ -26,18 +26,21 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
 ]
-dynamic = ["version"]
+dynamic = [ "version" ]
 dependencies = []
+urls."Source Code" = "https://github.com/Borda/affordable-GPU-CICD"
+urls.Homepage = "https://github.com/Borda/affordable-GPU-CICD"
 
-[project.urls]
-"Homepage" = "https://github.com/Borda/affordable-GPU-CI-with-Modal"
-"Source Code" = "https://github.com/Borda/affordable-GPU-CI-with-Modal"
+[dependency-groups]
+docs = [
+  "mkdocs~=1.6",
+  "mkdocs-material~=9.7",
+]
+tests = [ "modal", "pytest" ]
 
-[tool.setuptools.dynamic]
-version = { attr = "sample_pkg.__about__.__version__" }
-
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.setuptools]
+packages.find.where = [ "src" ]
+dynamic.version = { attr = "sample_pkg.__about__.__version__" }
 
 [tool.ruff]
 target-version = "py39"
@@ -45,15 +48,14 @@ line-length = 120
 exclude = [
   "docs",
 ]
-
 lint.select = [
-  "E",   # pycodestyle errors
-  "F",   # pyflakes
-  "I",   # isort
-  "N",   # pep8-naming
-  "S",   # flake8-bandit (security)
-  "UP",  # pyupgrade
-  "W",   # pycodestyle warnings
+  "E",  # pycodestyle errors
+  "F",  # pyflakes
+  "I",  # isort
+  "N",  # pep8-naming
+  "S",  # flake8-bandit (security)
+  "UP", # pyupgrade
+  "W",  # pycodestyle warnings
 ]
 lint.extend-select = [
   "ANN", # flake8-annotations
@@ -74,44 +76,44 @@ lint.pydocstyle.convention = "google"
 [tool.codespell]
 quiet-level = 3
 
-[tool.pytest.ini_options]
-norecursedirs = [
-  ".git",
-  ".github",
-  "dist",
-  "build",
-  "docs",
-]
-addopts = [
-  "--strict-markers",
-  "--doctest-modules",
-  "--color=yes",
-  "--disable-pytest-warnings",
-]
-xfail_strict = true
-
-[tool.coverage.report]
-exclude_lines = [
-  "pragma: no cover",
-  "pass",
-]
-[tool.coverage.run]
-parallel = true
-relative_files = true
+[tool.pyproject-fmt]
+max_supported_python = "3.14"
 
 [tool.mypy]
 files = [
   "src/sample_pkg",
 ]
-disallow_untyped_defs = true
 ignore_missing_imports = true
-show_error_codes = true
+disallow_untyped_defs = true
 warn_redundant_casts = true
-warn_unused_configs = true
 warn_unused_ignores = true
+warn_unused_configs = true
+show_error_codes = true
 
-[dependency-groups]
-tests = [
-  "pytest",
-  "modal"
+[tool.pytest]
+ini_options.testpaths = [
+  "src",
+  "tests",
+]
+ini_options.norecursedirs = [
+  ".git",
+  ".github",
+  "build",
+  "dist",
+  "docs",
+]
+ini_options.addopts = [
+  "--strict-markers",
+  "--doctest-modules",
+  "--color=yes",
+  "--disable-pytest-warnings",
+]
+ini_options.xfail_strict = true
+
+[tool.coverage]
+run.parallel = true
+run.relative_files = true
+report.exclude_lines = [
+  "pass",
+  "pragma: no cover",
 ]

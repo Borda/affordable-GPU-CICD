@@ -1,0 +1,46 @@
+# Agent Guide
+
+Template repository for running a project's GPU tests on [Modal](https://modal.com) from GitHub Actions. The product is `.modal/` and the three GPU workflows; `src/sample_pkg/` and `tests/` are placeholders that users replace.
+
+## Before You Start
+
+- Read the files the task touches, then the matching page in `docs/`: [setup](docs/setup.md), [workflows](docs/workflows.md) or [runner](docs/runner.md).
+- Configuration outranks documentation. If `pyproject.toml`, `.pre-commit-config.yaml` or a workflow contradicts the docs, trust the config and fix or report the docs.
+
+## Commands
+
+```bash
+uv venv && uv pip install -e . --group tests  # setup
+uv run --no-sync pytest                       # CPU tests and doctests
+pre-commit run --all-files                    # lint and format, needs Python 3.10+
+uv run --only-group docs mkdocs build --strict  # docs site
+```
+
+## Cost and Security
+
+- **Never start a GPU run unasked.** `modal run`, adding the `gpu-tests` label, dispatching `run-gpu-tests.yml` and pushing to `main` all spend Modal credits.
+- **Never switch to `pull_request_target`.** It would run untrusted fork code with the Modal credentials.
+- **Keep the `gpu-tests` label gate** on pull-request GPU runs, and add no free-form ref input to manual runs.
+- **Never put `${{ }}` expressions inside `run:`.** Pass values through `env:`.
+- **Keep job permissions minimal**, and pass only the two Modal secrets to the reusable workflow.
+- **Never commit or print secrets.** `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` live only in repository secrets or the local environment.
+- **Pin new third-party actions to a commit SHA**, with the version in a trailing comment.
+
+## Keep in Sync
+
+- **Log contract:** the runner writes `test-outputs/pytest-output.log`, `_modal-gpu-tests.yml` uploads it as `pytest-output`, and `label-gpu-tests.yml` downloads and shows it. Change all three together.
+- **Input defaults** (GPU, Python version, test path, pytest args) are repeated in the workflows, `.modal/test_runner.py` and `docs/`.
+- **Workflow or runner changes** also update the matching page in `docs/`. The README stays a short entry point: put details in `docs/`.
+- **Flow changes** also update `docs/assets/how-it-works.svg`.
+
+## Code
+
+- Keep it minimal: the GPU files must drop into any Python project, so never make them depend on `sample_pkg`.
+- Keep the placeholder package free of runtime dependencies; test tools go in the `tests` dependency group.
+- Type-hint every function, and stay compatible with the `requires-python` minimum.
+- Cover behaviour changes with a test in `tests/`; a bug fix starts with a failing test.
+
+## Before You Finish
+
+- Run the tests and `pre-commit`, and report the results.
+- `tests/test_modal_runner.py` covers the runner without a GPU. The image build and the GPU workflows are not covered: say so when you change them, and ask a maintainer for a GPU run.
