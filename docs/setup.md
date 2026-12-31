@@ -1,8 +1,20 @@
 # Setup
 
-## 1. Get the files
+## Get the files
 
-For a new project, [create a repository from the template](https://github.com/Borda/affordable-GPU-CICD/generate). For an existing project, copy these paths:
+### New project
+
+[Create a repository from the template](https://github.com/Borda/affordable-GPU-CICD/generate), then make it yours:
+
+- Replace `src/sample_pkg/` and `tests/` with your code. In `pyproject.toml`, update `name`, `dynamic.version` and the mypy `files`, which all refer to the sample package.
+- Update the repository links in `README.md`, `mkdocs.yml` and `pyproject.toml`.
+- Adapt or delete `AGENTS.md` and `CLAUDE.md`.
+- Adapt the docs site, or delete `docs/`, `mkdocs.yml`, `.github/workflows/docs.yml` and the `docs` dependency group together. Without `src/sample_pkg/` you can also delete `tests/test_modal_runner.py`, or keep it to test the runner.
+- Follow the [license terms](#license) for the template files you keep.
+
+### Existing project
+
+Copy these paths, following the [license terms](#license):
 
 ```text
 .modal/
@@ -11,17 +23,23 @@ For a new project, [create a repository from the template](https://github.com/Bo
 .github/workflows/run-gpu-tests.yml
 ```
 
-The workflows install your package with `uv pip install -e . --group tests`. Your `pyproject.toml` therefore needs a `tests` dependency group that includes `modal`:
+The workflows and the container install your project with `uv pip install -e . --group tests`. Your project must therefore be an installable package, and its `pyproject.toml` needs a `tests` dependency group that includes both of these:
 
 ```toml
 [dependency-groups]
 tests = [
-  "pytest",
   "modal",
+  "pytest",
 ]
 ```
 
-## 2. Add the Modal credentials
+Add `test-outputs/` to `.gitignore`. If your default branch is not `main`, change it in `run-gpu-tests.yml`.
+
+### License
+
+The template uses the Apache License 2.0. If you distribute its files, include a copy of its `LICENSE`, keep existing copyright notices and state in the files you changed that you changed them. Your own code can use another license.
+
+## Add the Modal credentials
 
 Create a token in your Modal account. In the GitHub repository, open **Settings → Secrets and variables → Actions** and add:
 
@@ -30,8 +48,16 @@ Create a token in your Modal account. In the GitHub repository, open **Settings 
 | `MODAL_TOKEN_ID`     | Your Modal token ID     |
 | `MODAL_TOKEN_SECRET` | Your Modal token secret |
 
-## 3. Start a run
+## Start a run
 
-Create a label named `gpu-tests` in the repository, then add it to an open pull request. The workflow posts the results as a comment and removes the label. Add the label again to repeat the run.
+Create a label named `gpu-tests` in the repository, then add it to an open pull request from a branch in the same repository. The workflow posts the results as a comment and removes the label. Add the label again to repeat the run.
 
-GPU runs spend Modal credits. See the [Modal pricing page](https://modal.com/pricing) for current rates.
+[Pull requests from forks](workflows.md#security-model) cannot use the label.
+
+## Cost
+
+Modal bills by the second. Its Starter plan has no monthly fee and includes $30 of compute per month as of December 2026. See the [Modal pricing page](https://modal.com/pricing) for the current terms and GPU rates.
+
+## Publish these docs
+
+`docs.yml` builds the site on every pull request to `main`. To publish it, open **Settings → Pages** and set the source to **GitHub Actions**. The next push to `main` deploys the site.

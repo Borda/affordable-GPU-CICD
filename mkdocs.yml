@@ -21,10 +21,7 @@ theme:
 
 markdown_extensions:
   - admonition
-  - pymdownx.superfences:
-      custom_fences:
-        - name: mermaid
-          class: mermaid
+  - pymdownx.superfences
 
 nav:
   - Home: index.md

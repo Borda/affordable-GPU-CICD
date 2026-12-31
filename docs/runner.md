@@ -23,17 +23,21 @@ MODAL_GPU=A100 modal run .modal/test_runner.py
 modal run .modal/test_runner.py --test-path tests/ --pytest-args "-v -k power"
 ```
 
+Only files tracked by git are uploaded, with their current content. Symlinks are left out. The one exception is `.modal/test_runner.py` itself, which Modal always uploads. Untracked files such as `.env` stay on your machine, so `git add` a new test before you run it.
+
 ## Adapt it to your project
 
 Edit `.modal/test_runner.py` to change:
 
-- **Base image:** the argument of `modal.Image.from_registry`.
+- **Base image:** the argument of `modal.Image.from_registry`. The image must bring its own Python. Do not use `add_python` with an image that already has PyTorch, because the tests would then run in a second Python without it.
 - **Dependencies:** the `uv pip install` command in `run_commands`.
-- **Uploaded files:** the `ignore` list. Add any local file that must not reach the container, such as `.env`.
+- **GPU check:** `_check_gpu` fails the run if PyTorch is missing or cannot use a GPU. Replace it if your project uses another framework.
 - **Time limit:** `timeout`, one hour by default.
 
 ## When a run fails
 
-- **Missing credentials:** check that both secrets exist and that the pull request does not come from a fork.
-- **No GPU found:** read the `GPU ENVIRONMENT CHECK` section near the start of the output.
-- **Failing tests:** download the `pytest-output` artifact from the workflow run. It is kept for 30 days.
+- **Missing credentials:** check that both repository secrets exist, or run `modal token new` for local runs.
+- **`GPU check failed`:** PyTorch is missing from the image or does not support its GPU or driver.
+- **Missing file in the container:** check that git tracks it and that it is not a symlink.
+- **Nothing runs after labelling:** the pull request comes from a fork.
+- **No test output:** the image build or the Modal call failed. Read the workflow log.

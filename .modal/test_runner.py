@@ -1,210 +1,115 @@
-"""
-GPU Test Runner
-Run tests on Modal's GPU infrastructure with pytest interface similar to local execution.
+"""Run the project's pytest suite on a Modal GPU.
 
-Usage:
-    modal run .modal/test_runner.py --test-path tests/ --pytest-args "-v"
-    modal run .modal/test_runner.py --test-path tests/test_math_ops.py --pytest-args "-v -k power"
-
-Environment Variables:
-    MODAL_GPU: GPU type to use (default: L4, options: L4, T4, A10G, A100, etc.)
+Usage, from the repository root:
+    modal run .modal/test_runner.py
+    MODAL_GPU=A100 modal run .modal/test_runner.py --test-path tests/ --pytest-args "-v -k power"
 """
 
 import os
+import shlex
+import subprocess
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 import modal
 
-# Create Modal app with a fixed, descriptive name
+GPU_TYPE = os.environ.get("MODAL_GPU", "L4")
+PROJECT_DIR = "/root/project"
+LOG_FILE = Path("test-outputs/pytest-output.log")
+
 app = modal.App("ci-gpu-tests")
 
-# Get GPU type from environment or default to L4
-GPU_TYPE = os.environ.get("MODAL_GPU", "L4")
 
-# Start with PyTorch public image for faster builds
-# Note: copy=True is required when running build commands after add_local_dir
+@lru_cache(maxsize=1)
+def _tracked_files() -> frozenset[Path]:
+    """List the files git tracks below the current directory."""
+    command = ["git", "ls-files", "-z"]
+    listing = subprocess.run(command, check=True, capture_output=True, timeout=60).stdout  # noqa: S603
+    # Split as bytes: text mode would turn a carriage return in a name into a newline.
+    return frozenset(Path(os.fsdecode(name)) for name in listing.split(b"\0") if name)
+
+
+def _skip_upload(path: Path) -> bool:
+    """Upload only files that git tracks, and no symlinks, which could point at a private file such as `.env`."""
+    return path not in _tracked_files() or path.resolve() != Path.cwd().resolve() / path
+
+
 image = (
     modal.Image.from_registry(
-        "nvcr.io/nvidia/pytorch:25.01-py3",  # PyTorch 2.6 (pre-release) with CUDA 12.8
-        add_python="3.10",
+        "nvcr.io/nvidia/pytorch:25.01-py3",  # Python 3.12, PyTorch 2.6 (pre-release), CUDA 12.8
+        # Install into the image's own Python, the one that has PyTorch, even if the OS marks it as managed.
+        setup_dockerfile_commands=["ENV PIP_BREAK_SYSTEM_PACKAGES=1 UV_BREAK_SYSTEM_PACKAGES=1"],
     )
     .apt_install("git")
     .pip_install("uv")
-    # Copy project files, excluding large/unnecessary files using .gitignore patterns
-    # Using copy=True so we can install dependencies during build
-    .add_local_dir(
-        ".",
-        remote_path="/root/project",
-        copy=True,
-        # todo: improve this ignoring to be dynamic
-        ignore=[
-            ".git",
-            "__pycache__",
-            "*.pyc",
-            ".pytest_cache",
-            ".venv",
-            "venv",
-            "*.egg-info",
-            ".DS_Store",
-            "*.log",
-            ".modal",
-            "debugging",
-            "docs",
-            "uv.lock",
-        ],
-    )
-    .workdir("/root/project")
-    # Install dependencies during image build for faster execution
-    # Note: tests dependencies are in [dependency-groups] not [project.optional-dependencies]
+    # copy=True makes the files available to the build commands below.
+    .add_local_dir(".", remote_path=PROJECT_DIR, copy=True, ignore=_skip_upload)
+    .workdir(PROJECT_DIR)
     .run_commands("uv pip install -e . --group tests --system")
 )
 
 
-@app.function(
-    image=image,
-    gpu=GPU_TYPE,  # GPU type from environment variable
-    timeout=3600,  # Hard 1 hour timeout safety limit
-)
-def run_tests(test_path: str = "tests/", pytest_args: str = "-v") -> dict[str, object]:
-    """Run pytest on Modal GPU infrastructure."""
-    import os
-    import subprocess
+def _check_gpu() -> str:
+    """Describe the GPU, or raise if PyTorch is missing or cannot use one."""
+    import torch
 
-    # Change to project directory
-    os.chdir("/root/project")
+    if not torch.cuda.is_available():
+        raise RuntimeError("PyTorch is installed but cannot use a GPU.")
+    torch.ones(1, device="cuda").sum().item()  # a listed GPU can still be unsupported, so compute on it
+    memory = torch.cuda.get_device_properties(0).total_memory / 1e9
+    return f"GPU: {torch.cuda.get_device_name(0)} ({memory:.1f} GB), PyTorch {torch.__version__}\n"
 
-    # Verify GPU availability
+
+@app.function(image=image, gpu=GPU_TYPE, timeout=3600)
+def run_tests(test_path: str = "tests/", pytest_args: str = "-v") -> tuple[int, str]:
+    """Run pytest in the container and return its exit code and output."""
     try:
-        import torch
+        gpu_info = _check_gpu()
+    except Exception as error:  # a CUDA setup can fail in many ways; every one of them must fail the run
+        message = f"ERROR: GPU check failed: {error!r}\n"
+        print(message)
+        return 1, message
+    print(gpu_info)
 
-        gpu_info = f"\n{'=' * 80}\nGPU ENVIRONMENT CHECK\n{'=' * 80}\n🎮 GPU Available: {torch.cuda.is_available()}\n"
-        if torch.cuda.is_available():
-            gpu_info += (
-                f"🎮 GPU Device: {torch.cuda.get_device_name(0)}\n"
-                f"🎮 GPU Memory: {torch.cuda.get_device_properties(0).total_memory / 1e9:.2f} GB\n"
-            )
-        gpu_info += f"{'=' * 80}\n"
-        print(gpu_info)
-    except Exception as e:
-        print(f"\n{'=' * 80}\nGPU ENVIRONMENT CHECK\n{'=' * 80}\n⚠️  GPU check failed: {e}\n{'=' * 80}\n")
-
-    # Build pytest command
-    pytest_cmd = ["pytest", test_path]
-
-    # Add user-provided pytest arguments
-    if pytest_args:
-        # Split args properly, handling quoted strings
-        import shlex
-
-        pytest_cmd.extend(shlex.split(pytest_args))
-
-    # Disable colored output for clean logs (especially for CI)
-    pytest_cmd.append("--color=no")
-
-    print(
-        f"{'=' * 80}\n"
-        f"RUNNING TESTS\n"
-        f"{'=' * 80}\n"
-        f"Command: {' '.join(pytest_cmd)}\n"
-        f"Working directory: {os.getcwd()}\n"
-        f"{'=' * 80}\n"
+    command = [sys.executable, "-m", "pytest", test_path, *shlex.split(pytest_args), "--color=no"]
+    process = subprocess.Popen(  # noqa: S603
+        command,
+        cwd=PROJECT_DIR,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
     )
+    output = [gpu_info]
+    for line in process.stdout or ():
+        print(line, end="")
+        output.append(line)
+    return process.wait(), "".join(output)
 
-    # Create output directory for pytest logs
-    output_dir = Path("/root/project/test-outputs")
-    output_dir.mkdir(exist_ok=True)
-    output_file = output_dir / "pytest-output.log"
 
-    # Run pytest and stream output to both console and file
-    try:
-        output_lines: list[str] = []
-        with open(output_file, "w") as log_file:
-            process = subprocess.Popen(  # noqa: S603
-                pytest_cmd,
-                cwd="/root/project",
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=1,
-            )
-
-            # Stream output line by line in real time while persisting it.
-            if process.stdout is None:
-                raise RuntimeError("Failed to capture pytest output stream.")
-            for line in process.stdout:
-                print(line, end="")
-                log_file.write(line)
-                output_lines.append(line)
-            process.wait()
-
-        print(
-            f"\n{'=' * 80}\n"
-            f"TEST EXECUTION COMPLETE\n"
-            f"{'=' * 80}\n"
-            f"Exit code: {process.returncode}\n"
-            f"📄 Test output saved to: {output_file}\n"
-            f"{'=' * 80}\n"
-        )
-
-        return {
-            "returncode": process.returncode,
-            "success": process.returncode == 0,
-            "pytest_output": "".join(output_lines),
-            "output_file": str(output_file),
-        }
-
-    except Exception as e:
-        print(f"\n{'=' * 80}\nERROR DURING TEST EXECUTION\n{'=' * 80}\nError: {e}\n{'=' * 80}\n")
-
-        return {
-            "returncode": 1,
-            "success": False,
-            "error": str(e),
-            "pytest_output": "",
-        }
+def _save_log(text: str) -> None:
+    """Replace the log without following a symlink, which could point at another file of the user."""
+    if LOG_FILE.parent.is_symlink():
+        sys.exit(f"{LOG_FILE.parent} must not be a symlink.")
+    LOG_FILE.parent.mkdir(exist_ok=True)
+    LOG_FILE.unlink(missing_ok=True)
+    LOG_FILE.write_text(text, encoding="utf-8")
 
 
 @app.local_entrypoint()
-def main(
-    test_path: str = "tests/",
-    pytest_args: str = "-v",
-) -> None:
-    """Local entrypoint to run tests on Modal GPU."""
-    print(
-        f"\n{'=' * 80}\n"
-        f"GPU TEST RUNNER\n"
-        f"{'=' * 80}\n"
-        f"📁 Test Path: {test_path}\n"
-        f"⚙️  Pytest Args: {pytest_args}\n"
-        f"🎮 GPU: {GPU_TYPE}\n"
-        f"⏱️  Timeout: 1 hour\n"
-        f"{'=' * 80}\n"
-    )
+def main(test_path: str = "tests/", pytest_args: str = "-v") -> None:
+    """Start the remote run, save its log and exit with pytest's exit code."""
+    # Replaced below. It stays if the remote call raises, so a log from an earlier run is never reported.
+    _save_log("ERROR: the Modal run did not finish, so it returned no test output.\n")
 
-    # Run tests remotely and collect output after completion
-    result = run_tests.remote(test_path=test_path, pytest_args=pytest_args)
+    try:
+        returncode, output = run_tests.remote(test_path=test_path, pytest_args=pytest_args)
+    except KeyboardInterrupt:
+        sys.exit(130)  # Modal would end with a success code
 
-    # Save output to local file
-    local_output_dir = Path("test-outputs")
-    local_output_dir.mkdir(exist_ok=True)
-    local_output_file = local_output_dir / "pytest-output.log"
-
-    if result.get("pytest_output"):
-        with open(local_output_file, "w") as f:
-            f.write(result["pytest_output"])
-        print(f"📄 Test output saved to: {local_output_file}")
-
-    final_status = (
-        f"\n{'=' * 80}\nFINAL RESULTS\n{'=' * 80}\nReturn Code: {result['returncode']}\nSuccess: {result['success']}\n"
-    )
-
-    if not result["success"]:
-        if "error" in result:
-            final_status += f"Error: {result['error']}\n"
-        final_status += f"{'=' * 80}\n"
-        print(final_status)
-        sys.exit(result["returncode"])
-
-    final_status += f"{'=' * 80}\n\n✅ All tests passed!"
-    print(final_status)
+    _save_log(output)
+    print(f"Exit code {returncode}, log saved to {LOG_FILE}")
+    if returncode:
+        sys.exit(returncode)

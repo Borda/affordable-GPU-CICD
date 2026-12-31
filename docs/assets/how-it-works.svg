@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1000 350" role="img" aria-labelledby="title desc" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="title">How a GPU test run works</title>
+  <desc id="desc">A gpu-tests label, a push to main or a manual run starts GitHub Actions. It runs pytest on a Modal GPU. The log is saved as an artifact, and label runs also post a pull-request comment.</desc>
+  <style>
+    .card { fill: #1e293b; stroke: #475569; stroke-width: 1.5; }
+    .main { font-size: 17px; font-weight: 600; fill: #f1f5f9; text-anchor: middle; }
+    .note { font-size: 14px; fill: #a8b5c7; text-anchor: middle; }
+    .wire { fill: none; stroke: #7c8ba1; stroke-width: 2.5; }
+    .gpu { fill: #12351f; stroke: #4ade80; stroke-width: 2; animation: glow 6s ease-in-out infinite; }
+    @keyframes glow { 0%, 38%, 80%, 100% { stroke-opacity: .4; } 48%, 70% { stroke-opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .dot { display: none; } .gpu { animation: none; } }
+  </style>
+  <rect width="1000" height="350" rx="16" fill="#0f172a"/>
+
+  <path id="in1" class="wire" d="M220 75 C265 75 265 175 310 175"/>
+  <path id="in2" class="wire" d="M220 175 H310"/>
+  <path id="in3" class="wire" d="M220 275 C265 275 265 175 310 175"/>
+  <path id="mid" class="wire" d="M480 175 H550"/>
+  <path id="out1" class="wire" d="M740 175 C770 175 765 115 795 115"/>
+  <path id="out2" class="wire" d="M740 175 C770 175 765 235 795 235"/>
+
+  <rect class="card" x="30" y="45" width="190" height="60" rx="10" style="stroke:#fbbf24"/>
+  <text class="main" x="125" y="71">gpu-tests label</text>
+  <text class="note" x="125" y="92">on a pull request</text>
+  <rect class="card" x="30" y="145" width="190" height="60" rx="10"/>
+  <text class="main" x="125" y="171">Push to main</text>
+  <text class="note" x="125" y="192">after a merge</text>
+  <rect class="card" x="30" y="245" width="190" height="60" rx="10"/>
+  <text class="main" x="125" y="271">Manual run</text>
+  <text class="note" x="125" y="292">branch or tag</text>
+
+  <rect class="card" x="310" y="130" width="170" height="90" rx="10" style="stroke:#60a5fa"/>
+  <text class="main" x="395" y="170">GitHub Actions</text>
+  <text class="note" x="395" y="194">starts the run</text>
+
+  <rect class="gpu" x="550" y="85" width="190" height="180" rx="14"/>
+  <text class="main" x="645" y="118" style="fill:#86efac">Modal GPU</text>
+  <rect class="card" x="568" y="136" width="154" height="46" rx="8"/>
+  <text class="main" x="645" y="165" style="font-size:15px">Build image</text>
+  <rect class="card" x="568" y="198" width="154" height="46" rx="8"/>
+  <text class="main" x="645" y="227" style="font-size:15px">Run pytest</text>
+
+  <rect class="card" x="795" y="80" width="180" height="70" rx="10" style="stroke:#fbbf24"/>
+  <text class="main" x="885" y="111">PR comment</text>
+  <text class="note" x="885" y="134">label runs only</text>
+  <rect class="card" x="795" y="200" width="180" height="70" rx="10"/>
+  <text class="main" x="885" y="231">Log artifact</text>
+  <text class="note" x="885" y="254">kept for 30 days</text>
+
+  <!-- One 6 s loop: trigger, hand over to Modal, results. Each dot is hidden outside its own part. -->
+  <g class="dot" fill="#fbbf24">
+    <circle r="6" opacity="0">
+      <animateMotion dur="6s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;.05;.22;1"><mpath href="#in1" xlink:href="#in1"/></animateMotion>
+      <animate attributeName="opacity" dur="6s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;.05;.22"/>
+    </circle>
+    <circle r="6" opacity="0">
+      <animateMotion dur="6s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;.32;.44;1"><mpath href="#mid" xlink:href="#mid"/></animateMotion>
+      <animate attributeName="opacity" dur="6s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;.32;.44"/>
+    </circle>
+    <circle r="6" opacity="0">
+      <animateMotion dur="6s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;.74;.92;1"><mpath href="#out1" xlink:href="#out1"/></animateMotion>
+      <animate attributeName="opacity" dur="6s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;.74;.92"/>
+    </circle>
+    <circle r="6" opacity="0">
+      <animateMotion dur="6s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;.74;.92;1"><mpath href="#out2" xlink:href="#out2"/></animateMotion>
+      <animate attributeName="opacity" dur="6s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;.74;.92"/>
+    </circle>
+  </g>
+</svg>
