@@ -13,7 +13,6 @@ This directory contains the Modal-based GPU test runner. It allows you to run te
 ## Files
 
 - **`test_runner.py`**: Main Modal application that runs tests on GPU
-- **`modal.toml.example`**: Template for Modal configuration
 - **`README.md`**: This file
 
 ## Quick Start (Local)
@@ -31,11 +30,11 @@ export MODAL_TOKEN_SECRET=your_token_secret
 # Run all tests
 python -m modal run .modal/test_runner.py
 
-# Run specific test directory
-python -m modal run .modal/test_runner.py --test-path tests/datasets/
+# Run a specific test directory or file
+python -m modal run .modal/test_runner.py --test-path tests/test_math_ops.py
 
 # Run with specific pytest args
-python -m modal run .modal/test_runner.py --pytest-args "-v -k synthetic"
+python -m modal run .modal/test_runner.py --pytest-args "-v -k power"
 
 # Run with custom GPU type
 MODAL_GPU=A100 modal run .modal/test_runner.py
@@ -54,16 +53,16 @@ The test runner will automatically:
 
 1. Add the `gpu-tests` label to any PR
 2. The workflow will automatically:
-    - Run tests on Modal GPU
-    - Capture pytest output to a log file
-    - Upload the log as an artifact
-    - Post a comment on the PR with test results
-    - Remove the label after completion
+   - Run tests on Modal GPU
+   - Capture pytest output to a log file
+   - Upload the log as an artifact
+   - Post a comment on the PR with test results
+   - Remove the label after completion
 
 ### Workflow Files
 
 - **`.github/workflows/label-gpu-tests.yml`**: Triggered by PR label, includes PR comment and label removal
-- **`.github/workflows/run-gpu-tests.yml`**: Manual trigger for main/develop branches
+- **`.github/workflows/run-gpu-tests.yml`**: Triggered on push to `main` and by manual dispatch
 - **`.github/workflows/_modal-gpu-tests.yml`**: Reusable workflow that executes tests and uploads artifacts
 
 ### Required Secrets
@@ -73,9 +72,9 @@ Set these in your repository settings:
 - `MODAL_TOKEN_ID`: Your Modal token ID
 - `MODAL_TOKEN_SECRET`: Your Modal token secret
 
-### Optional Variables
+### GPU Type in CI
 
-- `MODAL_GPU`: GPU type to use (defaults to "L4", options: L4, T4, A10G, A100, etc.)
+Set the `gpu` input in the caller workflows (default: `L4`), or enter it when dispatching `run-gpu-tests.yml` manually.
 
 ## How It Works
 
@@ -83,24 +82,24 @@ Set these in your repository settings:
 
 1. **Modal builds container image**
 
-    - Base: NVIDIA PyTorch 2.8 with CUDA 12.6
-    - Install: uv + project dependencies from `pyproject.toml`
-    - Copy: Project files (excluding large/unnecessary files)
+   - Base: NVIDIA PyTorch 2.6 (pre-release) with CUDA 12.8
+   - Install: uv + project dependencies from `pyproject.toml`
+   - Copy: Project files (excluding large/unnecessary files)
 
 2. **Tests run on GPU**
 
-    - NVIDIA GPU (default: L4 with 24GB VRAM)
-    - pytest executes with provided arguments
-    - Output streams to console in real-time
-    - Output also saved to `/root/project/test-outputs/pytest-output.log`
+   - NVIDIA GPU (default: L4 with 24GB VRAM)
+   - pytest executes with provided arguments
+   - Output streams to console in real-time
+   - Output also saved to `/root/project/test-outputs/pytest-output.log`
 
 3. **Results handling**
 
-    - **Local**: Output displayed in terminal, log file saved remotely
-    - **CI**:
-        - pytest output saved to `test-outputs/pytest-output.log`
-        - Uploaded as GitHub Actions artifact
-        - Posted as PR comment (if triggered by label)
+   - **Local**: Output displayed in terminal, log saved to `test-outputs/pytest-output.log`
+   - **CI**:
+     - pytest output saved to `test-outputs/pytest-output.log`
+     - Uploaded as GitHub Actions artifact
+     - Posted as PR comment (if triggered by label)
 
 ### Output Capture
 
@@ -115,7 +114,7 @@ In CI, the pytest output is uploaded as an artifact and posted to PR comments.
 
 ### GPU Type
 
-You can specify the GPU type via environment variable:
+For local runs, specify the GPU type via environment variable:
 
 ```bash
 export MODAL_GPU=A100
@@ -131,11 +130,10 @@ You can customize what tests to run:
 **Local:**
 
 ```bash
-modal run .modal/test_runner.py --test-path tests/models/ --pytest-args "-v -x"
+modal run .modal/test_runner.py --test-path tests/ --pytest-args "-v -x"
 ```
 
-**CI:**
-The reusable workflow runs all tests by default. GPU type can be configured via `MODAL_GPU` repository variable.
+**CI:** The reusable workflow runs all tests by default. Override `gpu`, `test_path` or `pytest_args` in the caller workflows.
 
 ## Debugging
 
@@ -155,8 +153,8 @@ If tests fail, check:
 
 1. **Local**: Terminal output
 2. **CI**:
-    - GitHub Actions logs for full output
-    - Download `pytest-output` artifact for clean pytest logs only
+   - GitHub Actions logs for full output
+   - Download `pytest-output` artifact for clean pytest logs only
 
 ### Common Issues
 

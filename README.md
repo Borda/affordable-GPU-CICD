@@ -1,11 +1,9 @@
 # Affordable GPU CI with Modal
 
-[![CI testing](https://github.com/Borda/affordable-GPU-CI/actions/workflows/ci_testing.yml/badge.svg)](.github/workflows/ci_testing.yml)
-[![Modal GPU Tests](https://github.com/Borda/affordable-GPU-CI/actions/workflows/run-gpu-tests.yml/badge.svg)](.github/workflows/run-gpu-tests.yml)
-[![license](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](pyproject.toml)
-[![pre-commit.ci status](https://results.pre-commit.ci/badge/github/Borda/affordable-GPU-CI/main.svg)](https://results.pre-commit.ci/latest/github/Borda/affordable-GPU-CI/main)
+[![CI testing](https://github.com/Borda/affordable-GPU-CICD/actions/workflows/ci_testing.yml/badge.svg)](.github/workflows/ci_testing.yml) [![Modal GPU Tests](https://github.com/Borda/affordable-GPU-CICD/actions/workflows/run-gpu-tests.yml/badge.svg)](.github/workflows/run-gpu-tests.yml) [![license](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE) [![pre-commit.ci status](https://results.pre-commit.ci/badge/github/Borda/affordable-GPU-CICD/main.svg)](https://results.pre-commit.ci/latest/github/Borda/affordable-GPU-CICD/main)
 
 > [!TIP]
+>
 > **This is a GitHub Template.** Click **"Use this template"** to create your own repo, then update the badge URLs above to your new `owner/repo`. See [Use in Your Project](#-use-in-your-project) for all options.
 
 > **Stop paying for idle GPU runners.** Run your GPU tests on real NVIDIA hardware for pennies — or free — using [Modal](https://modal.com)'s serverless GPUs.
@@ -16,7 +14,7 @@ GPU CI doesn't have to be expensive. With Modal's serverless infrastructure, you
 
 Add a `gpu-tests` label to any PR and get results like this — automatically:
 
-![Sample GH comment with test report](.assets/gh-comment-modal.webp)
+![Sample GH comment with test report](docs/assets/gh-comment-modal.webp)
 
 ## ⚙️ How It Works
 
@@ -89,16 +87,19 @@ Files marked with `📋` are the ones to copy into your project. The rest are sa
 ├── 📋 .modal/
 │   └── test_runner.py                  # Modal app — builds container and runs pytest
 ├── src/sample_pkg/                      # Sample package — replace with your code
-└── tests/                              # Sample tests — replace with your tests
+├── tests/                              # Sample tests — replace with your tests
+├── docs/, mkdocs.yml                   # Documentation site — replace with yours or delete
+├── AGENTS.md, CLAUDE.md                # Coding-agent rules — adapt or delete
+└── LICENSE                             # Apache 2.0 — replace the copyright holder or the license
 ```
 
 ### 2. Add your Modal credentials as repository secrets
 
 Go to **Settings → Secrets → Actions** and add:
 
-| Secret | Value |
-|---|---|
-| `MODAL_TOKEN_ID` | Your Modal token ID |
+| Secret               | Value                   |
+| -------------------- | ----------------------- |
+| `MODAL_TOKEN_ID`     | Your Modal token ID     |
 | `MODAL_TOKEN_SECRET` | Your Modal token secret |
 
 Get your token at [modal.com](https://modal.com) — free signup, no credit card needed for the free tier.
@@ -128,7 +129,7 @@ Three ways to get started, depending on your situation:
 
 ### Option A: GitHub Template (new repo)
 
-Click **["Use this template"](https://github.com/Borda/affordable-GPU-CI/generate)** on the repo page. You get a fresh repo with all workflows and the `.modal/` folder ready to go. Update the badge URLs in the README header and add your Modal secrets.
+Click **["Use this template"](https://github.com/Borda/affordable-GPU-CICD/generate)** on the repo page. You get a fresh repo with all workflows and the `.modal/` folder ready to go. Update the badge URLs in the README header and add your Modal secrets.
 
 ### Option B: Fork (for contributing back)
 
@@ -158,9 +159,10 @@ with:
 ```
 
 > [!IMPORTANT]
+>
 > **Why copy, not cross-repo `uses:`?** The `modal run .modal/test_runner.py` command needs the `.modal/` folder in your repo. A cross-repo workflow call alone won't have access to that file. The primary model is copy/template.
 >
-> **Attribution:** If you use this template, a link back to [Borda/affordable-GPU-CI](https://github.com/Borda/affordable-GPU-CI) in your README or workflow comments is appreciated (but not required — it's Apache 2.0).
+> **Attribution:** If you use this template, a link back to [Borda/affordable-GPU-CICD](https://github.com/Borda/affordable-GPU-CICD) in your README or workflow comments is appreciated (but not required — it's Apache 2.0).
 
 ## 🆓 Free Tier Is Enough for Most Projects
 
@@ -168,26 +170,27 @@ Modal's free tier gives you **$30 of compute per month**.
 
 A typical test run on an L4 GPU (24 GB VRAM) takes 2–5 minutes and costs around **$0.01–0.02**. That's well over **1,000 GPU test runs per month** on the free tier — enough for any active open-source project.
 
-| GPU | VRAM | Typical cost per run |
-|---|---|---|
-| T4 | 16 GB | ~$0.005 |
-| L4 | 24 GB | ~$0.01 |
-| A10G | 24 GB | ~$0.02 |
-| A100 | 40/80 GB | ~$0.05 |
+| GPU  | VRAM     | Typical cost per run |
+| ---- | -------- | -------------------- |
+| T4   | 16 GB    | ~$0.005              |
+| L4   | 24 GB    | ~$0.01               |
+| A10G | 24 GB    | ~$0.02               |
+| A100 | 40/80 GB | ~$0.05               |
 
 > [!NOTE]
+>
 > Prices are approximate as of February 2026. For current pricing, see the [Modal pricing page](https://modal.com/pricing).
 
 Set the GPU type in the caller workflow inputs (defaults to `L4`). You can also override it per-run via `workflow_dispatch` in the GitHub UI.
 
 ## 🔀 Workflow Overview
 
-| Workflow | Trigger | Purpose | Who can trigger |
-|---|---|---|---|
-| `label-gpu-tests.yml` | `pull_request` + `gpu-tests` label | PR validation — test PR code, post results as a comment | Maintainers only (only they can add labels) |
-| `run-gpu-tests.yml` | `push` to `main` | Post-merge validation — confirm GPU tests pass after merge | Maintainers (merge to main) |
-| `run-gpu-tests.yml` | `workflow_dispatch` | Ad-hoc run on any ref | Maintainers (repository write access) |
-| `_modal-gpu-tests.yml` | `workflow_call` | Reusable core — called by the above two | — (not triggered directly) |
+| Workflow               | Trigger                            | Purpose                                                    | Who can trigger                             |
+| ---------------------- | ---------------------------------- | ---------------------------------------------------------- | ------------------------------------------- |
+| `label-gpu-tests.yml`  | `pull_request` + `gpu-tests` label | PR validation — test PR code, post results as a comment    | Maintainers only (only they can add labels) |
+| `run-gpu-tests.yml`    | `push` to `main`                   | Post-merge validation — confirm GPU tests pass after merge | Maintainers (merge to main)                 |
+| `run-gpu-tests.yml`    | `workflow_dispatch`                | Ad-hoc run on any ref                                      | Maintainers (repository write access)       |
+| `_modal-gpu-tests.yml` | `workflow_call`                    | Reusable core — called by the above two                    | — (not triggered directly)                  |
 
 ### Why Labels Are the Right Trigger
 
@@ -259,11 +262,11 @@ Adapt it to your project by changing the base image, dependencies, or GPU type.
 
 1. Replace `nvcr.io/nvidia/pytorch:25.01-py3` with your base image (or `modal.Image.debian_slim()` for CPU-only tests)
 2. Update the `uv pip install` command to match your project's dependency setup
-3. Set `MODAL_GPU` to the GPU type your tests need
+3. Set the GPU type your tests need: the `gpu` workflow input in CI, `MODAL_GPU` for local runs
 4. Add your actual test path
 
 The `.github/workflows/_modal-gpu-tests.yml` reusable workflow and `.modal/test_runner.py` are designed to be dropped into any Python project with minimal changes.
 
 ## 🤝 Contributing
 
-Contributions are welcome! If you have ideas for improvements, run into issues, or want to share how you've adapted this for your project — open an issue or a PR on [GitHub](https://github.com/Borda/affordable-GPU-CI).
+Contributions are welcome! If you have ideas for improvements, run into issues, or want to share how you've adapted this for your project — open an issue or a PR on [GitHub](https://github.com/Borda/affordable-GPU-CICD).

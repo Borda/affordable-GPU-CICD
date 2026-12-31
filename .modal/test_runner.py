@@ -4,7 +4,7 @@ Run tests on Modal's GPU infrastructure with pytest interface similar to local e
 
 Usage:
     modal run .modal/test_runner.py --test-path tests/ --pytest-args "-v"
-    modal run .modal/test_runner.py --test-path tests/datasets/ --pytest-args "-v -k synthetic"
+    modal run .modal/test_runner.py --test-path tests/test_math_ops.py --pytest-args "-v -k power"
 
 Environment Variables:
     MODAL_GPU: GPU type to use (default: L4, options: L4, T4, A10G, A100, etc.)
@@ -23,11 +23,10 @@ app = modal.App("ci-gpu-tests")
 GPU_TYPE = os.environ.get("MODAL_GPU", "L4")
 
 # Start with PyTorch public image for faster builds
-# Using PyTorch 2.8 with CUDA 12.6
 # Note: copy=True is required when running build commands after add_local_dir
 image = (
     modal.Image.from_registry(
-        "nvcr.io/nvidia/pytorch:25.01-py3",  # PyTorch 2.8 with CUDA 12.6
+        "nvcr.io/nvidia/pytorch:25.01-py3",  # PyTorch 2.6 (pre-release) with CUDA 12.8
         add_python="3.10",
     )
     .apt_install("git")
