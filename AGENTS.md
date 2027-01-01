@@ -53,7 +53,7 @@ uv run --only-group docs mkdocs build --strict  # docs site
 ## Code
 
 - **Simplest code that solves the real case**: no option, helper, branch or abstraction for later, and no code that only tests use. Ask before a change much larger than the request.
-- **Any language**: the GPU files must drop into any project, so never make them depend on `examples/` or expect Python in the tested project.
+- **Any project**: the files of the old template must drop into any Python project, and `src/frugal_jobs/` must work for any language. Never make either depend on `examples/`.
 - **Every rented machine ends**, also when the program that started it is killed, and clean-up touches only what belongs to the same project.
 - **Fail with a clear message**: no silent fallback, and never report "passed" without a clear success.
 - **A machine's output and files are untrusted**, also file names.

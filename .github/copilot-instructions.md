@@ -14,5 +14,5 @@ The repository runs a project's GPU tests on rented machines from GitHub Actions
 - Never switch a workflow to `pull_request_target`, and never put `${{ }}` inside `run:`.
 - Keys are never printed, and code from a fork never runs next to them.
 - Output and files of a rented machine are untrusted.
-- The tested project may use any language.
+- `src/frugal_jobs/` must work for a project in any language; only the old template expects Python.
 - A bug fix starts with a failing test, and tests never rent a machine.

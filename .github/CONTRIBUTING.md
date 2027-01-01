@@ -42,7 +42,7 @@ uv venv && uv pip install -e . --group tests && uv run --no-sync pytest
 - **Your pull request does not start a GPU run.** A maintainer reads the code first. For a branch of this repository they then add the `gpu-tests` label, and every new push needs the label again. The label does nothing on a pull request from a fork: there the maintainer first pushes the reviewed code to a branch here.
 - **Say in the pull request when a change needs a GPU run**, and what the run should prove. Changes to the runner, to the machine image or to a GPU workflow always need one, because the tests here do not cover them.
 - **Every push to `main` starts a GPU run**, so a merge costs a little, too.
-- **You can test in your own account.** [Setup](../docs/setup.md) explains how to run the example on Modal from your computer.
+- **You can test in your own account.** [Modal runner](../docs/runner.md#run-it-locally) explains how to start a run from your computer. Each run costs money.
 
 ## Reporting bugs
 
@@ -106,7 +106,7 @@ Prefer the simplest change that solves the real case.
 
 These rules protect the people who use this project:
 
-- **Everything works for any language.** The tested project may use Rust or anything else, so never expect Python files, `pytest` or a `pyproject.toml` in it, except where an option is named after them.
+- **The new tool works for any language.** The tested project may use Rust or anything else, so `src/frugal_jobs/` never expects Python files, `pytest` or a `pyproject.toml` in it. Only the old template in `.modal/` is for Python projects.
 - **Every rented machine ends**, also when the program that started it is killed. Each one has a time limit that the provider enforces.
 - **Clean-up touches only what belongs to the same project.** Users may have other machines and data in the same account.
 - **Never print a key**, nor the text of an exception that may carry one.

@@ -24,7 +24,7 @@ Go through each point, and record it as checked, incomplete or not applicable.
 - **Keys and forks**: keys in output, errors, files or on the machine; the `gpu-tests` label gate; no `pull_request_target`; `${{ }}` values inside `run`; workflow permissions; outside actions pinned to a commit.
 - **Untrusted machine**: its output cannot give commands to GitHub, and its files cannot leave their folder, replace others or fill the disk.
 - **Files that are sent**: only what Git tracks, and no links that lead out of the project.
-- **Any language**: nothing expects Python or `pytest` in the tested project without being asked to.
+- **Any language**: nothing in `src/frugal_jobs/` expects Python or `pytest` in the tested project. The old template in `.modal/` may.
 - **Tests**: a fix has a test that fails without it. A test asserts the result a user relies on, at run time and without a provider. A case that fits an existing parametrized test belongs there.
 - **Structure**: no code that only tests use, no duplicate of an existing function, no helper, option or branch without a real case.
 - **Documentation**: the pages listed in the contributing guide match the change, and defaults agree everywhere they are repeated.
