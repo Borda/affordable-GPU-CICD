@@ -54,6 +54,18 @@ def test_uploads_only_tracked_files(runner: ModuleType, tmp_path: Path) -> None:
     assert runner._skip_upload(Path(".env"))
 
 
+def test_uploads_only_the_project_folder(runner: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A project in a subfolder is sent without the rest of the repository."""
+    project = tmp_path / "examples" / "python"
+    project.mkdir(parents=True)
+    (project / "code.py").touch()
+    (tmp_path / "other.py").touch()
+    track("other.py", "examples/python/code.py")
+    monkeypatch.chdir(project)
+    assert runner._tracked_files() == {Path("code.py")}
+    assert not runner._skip_upload(Path("code.py"))
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="needs symlinks and control characters in file names")
 def test_tracked_lookalike_does_not_expose_private_file(runner: ModuleType, tmp_path: Path) -> None:
     """A private file stays local if a tracked symlink points at it or a tracked name differs only in CR and LF."""

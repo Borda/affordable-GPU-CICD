@@ -1,20 +1,24 @@
 # Setup
 
+!!! warning "This repository is being rebuilt"
+
+    It will change from a template into a shared workflow that projects call. The [roadmap](https://github.com/Borda/affordable-GPU-CICD/issues/6) shows the plan. Until it is released, these pages describe the [last version of the template](https://github.com/Borda/affordable-GPU-CICD/tree/961bf6d75e37a5da62faaa1314b2ebcdba1400de).
+
 ## Get the files
 
 ### New project
 
-[Create a repository from the template](https://github.com/Borda/affordable-GPU-CICD/generate), then make it yours:
+Download the [last version of the template](https://github.com/Borda/affordable-GPU-CICD/archive/961bf6d75e37a5da62faaa1314b2ebcdba1400de.zip) into a new repository, then make it yours:
 
 - Replace `src/sample_pkg/` and `tests/` with your code. In `pyproject.toml`, update `name`, `dynamic.version` and the mypy `files`, which all refer to the sample package.
 - Update the repository links in `README.md`, `mkdocs.yml` and `pyproject.toml`.
 - Adapt or delete `AGENTS.md` and `CLAUDE.md`.
-- Adapt the docs site, or delete `docs/`, `mkdocs.yml`, `../.github/workflows/build-docs.yml` and the `docs` dependency group together. Without `src/sample_pkg/` you can also delete `tests/test_modal_runner.py`, or keep it to test the runner.
+- Adapt the docs site, or delete `docs/`, `mkdocs.yml`, `.github/workflows/build-docs.yml` and the `docs` dependency group together. Without `src/sample_pkg/` you can also delete `tests/test_modal_runner.py`, or keep it to test the runner.
 - Follow the [license terms](#license) for the template files you keep.
 
 ### Existing project
 
-Copy these paths, following the [license terms](#license):
+Copy these paths from the [last version of the template](https://github.com/Borda/affordable-GPU-CICD/tree/961bf6d75e37a5da62faaa1314b2ebcdba1400de), following the [license terms](#license):
 
 ```text
 .modal/

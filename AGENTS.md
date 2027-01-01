@@ -1,6 +1,10 @@
 # Agent Guide
 
-Template repository for running a project's GPU tests on [Modal](https://modal.com) from GitHub Actions. The product is `.modal/` and the three GPU workflows; `src/sample_pkg/` and `tests/` are placeholders that users replace.
+Runs a project's GPU tests on rented machines from GitHub Actions. The repository is changing from a template into a shared workflow:
+
+- `src/frugal_jobs/` is the new tool behind the shared workflow.
+- `.modal/` and the three GPU workflows are the old template. They keep working, and test `examples/python/`, until the shared workflow replaces them.
+- `examples/` holds small projects to copy from.
 
 ## Before You Start
 
@@ -12,6 +16,7 @@ Template repository for running a project's GPU tests on [Modal](https://modal.c
 ```bash
 uv venv && uv pip install -e . --group tests  # setup
 uv run --no-sync pytest                       # CPU tests and doctests
+(cd examples/python && uv venv && uv pip install -e . --group tests && uv run --no-sync pytest)  # the example
 pre-commit run --all-files                    # lint and format, needs Python 3.10+
 uv run --only-group docs mkdocs build --strict  # docs site
 ```
@@ -28,15 +33,15 @@ uv run --only-group docs mkdocs build --strict  # docs site
 
 ## Keep in Sync
 
-- **Log contract:** the runner writes `test-outputs/pytest-output.log`, `_modal-gpu-tests.yml` uploads it as `pytest-output`, and `label-gpu-tests.yml` downloads and shows it. Change all three together.
+- **Log contract:** the runner writes `test-outputs/pytest-output.log` in the tested project's folder, `_modal-gpu-tests.yml` uploads it as `pytest-output`, and `label-gpu-tests.yml` downloads and shows it. Change all three together.
 - **Input defaults** (GPU, Python version, test path, pytest args) are repeated in the workflows, `.modal/test_runner.py` and `docs/`.
 - **Workflow or runner changes** also update the matching page in `docs/`. The README stays a short entry point: put details in `docs/`.
 - **Flow changes** also update `docs/assets/how-it-works.svg`.
 
 ## Code
 
-- Keep it minimal: the GPU files must drop into any Python project, so never make them depend on `sample_pkg`.
-- Keep the placeholder package free of runtime dependencies; test tools go in the `tests` dependency group.
+- Keep it minimal: the GPU files must drop into any Python project, so never make them depend on `examples/`.
+- Keep the example package free of runtime dependencies; test tools go in the `tests` dependency group.
 - Type-hint every function, and stay compatible with the `requires-python` minimum.
 - Cover behaviour changes with a test in `tests/`; a bug fix starts with a failing test.
 

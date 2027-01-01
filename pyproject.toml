@@ -6,21 +6,19 @@ requires = [
 ]
 
 [project]
-name = "sample-pkg"
-description = "Sample sandbox package for GPU CI testing with Modal."
+name = "frugal-jobs"
+description = "Run CI jobs on affordable rented machines and report the result."
 readme = "README.md"
 license = "Apache-2.0"
 authors = [
   { name = "Jiri Borovec" },
 ]
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3 :: Only",
-  "Programming Language :: Python :: 3.9",
-  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
@@ -40,11 +38,15 @@ tests = [ "modal", "pytest" ]
 
 [tool.setuptools]
 packages.find.where = [ "src" ]
-dynamic.version = { attr = "sample_pkg.__about__.__version__" }
+dynamic.version = { attr = "frugal_jobs.__version__" }
 
 [tool.ruff]
-target-version = "py39"
+target-version = "py311"
 line-length = 120
+src = [
+  "examples/*/src",
+  "src",
+]
 exclude = [
   "docs",
 ]
@@ -64,6 +66,9 @@ lint.extend-select = [
   "RET", # flake8-return
   "SIM", # flake8-simplify
 ]
+lint.per-file-ignores."examples/*/tests/**" = [
+  "S101",
+]
 lint.per-file-ignores."tests/**" = [
   "S101",
 ]
@@ -81,7 +86,7 @@ max_supported_python = "3.14"
 
 [tool.mypy]
 files = [
-  "src/sample_pkg",
+  "src/frugal_jobs",
 ]
 ignore_missing_imports = true
 disallow_untyped_defs = true

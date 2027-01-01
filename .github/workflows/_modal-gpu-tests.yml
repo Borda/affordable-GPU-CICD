@@ -8,6 +8,11 @@ on:
         required: false
         type: string
         default: ""
+      project_dir:
+        description: "Folder of the project to test"
+        required: false
+        type: string
+        default: "."
       gpu:
         description: "GPU type (L4, T4, A10G, A100, H100…)"
         required: false
@@ -49,6 +54,7 @@ jobs:
           persist-credentials: false
 
       - name: 🧹 Discard any committed log
+        working-directory: ${{ inputs.project_dir }}
         run: |
           if [ -L test-outputs ]; then
             echo "::error::test-outputs must not be a symlink"
@@ -67,6 +73,7 @@ jobs:
 
       - name: 🎮 Run Modal GPU tests
         id: modal
+        working-directory: ${{ inputs.project_dir }}
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
@@ -74,13 +81,13 @@ jobs:
           # Passed as variables, because an expression inside `run` would become shell source.
           TEST_PATH: ${{ inputs.test_path }}
           PYTEST_ARGS: ${{ inputs.pytest_args }}
-        run: modal run .modal/test_runner.py --test-path="$TEST_PATH" --pytest-args="$PYTEST_ARGS"
+        run: modal run "$GITHUB_WORKSPACE/.modal/test_runner.py" --test-path="$TEST_PATH" --pytest-args="$PYTEST_ARGS"
 
       - name: 📤 Upload pytest output
         if: always() && steps.modal.outcome != 'skipped'
         uses: actions/upload-artifact@v4
         with:
           name: pytest-output
-          path: test-outputs/pytest-output.log
+          path: ${{ inputs.project_dir }}/test-outputs/pytest-output.log
           if-no-files-found: warn
           retention-days: 30
