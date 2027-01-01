@@ -6,7 +6,7 @@
 | `run-gpu-tests.yml`    | Push to `main` or manual run                          | Test after a merge, or test a branch or tag on demand |
 | `_modal-gpu-tests.yml` | Called by the two above                               | Run the tests on Modal and upload the log             |
 | `ci_testing.yml`       | Push to `main` and pull requests to `main`            | Run the regular CPU tests                             |
-| `build-docs.yml`             | Push to `main`, pull requests to `main` or manual run | Build this site, and publish it from `main`           |
+| `build-docs.yml`       | Push to `main`, pull requests to `main` or manual run | Build this site, and publish it from `main`           |
 
 ## Inputs
 
