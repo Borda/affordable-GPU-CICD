@@ -6,10 +6,22 @@ Runs a project's GPU tests on rented machines from GitHub Actions. The repositor
 - `.modal/` and the three GPU workflows are the old template. They keep working, and test `examples/python/`, until the shared workflow replaces them.
 - `examples/` holds small projects to copy from.
 
+The [contributing guide](.github/CONTRIBUTING.md) is the master document and wins if the two disagree. This file loads into every agent session, so it states the main rules as one line each. The linked sections hold the details and are just as binding.
+
 ## Before You Start
 
-- Read the files the task touches, then the matching page in `docs/`: [setup](docs/setup.md), [workflows](docs/workflows.md) or [runner](docs/runner.md).
-- Configuration outranks documentation. If `pyproject.toml`, `.pre-commit-config.yaml` or a workflow contradicts the docs, trust the config and fix or report the docs.
+Read the files the task touches, and open what matches the task:
+
+- **Edit `src/` or `.modal/`** → [Coding standards](.github/CONTRIBUTING.md#coding-standards), [runner](docs/runner.md)
+- **Edit a workflow** → [workflows](docs/workflows.md), [Coding standards](.github/CONTRIBUTING.md#coding-standards)
+- **Fix a bug** → [Fixing bugs](.github/CONTRIBUTING.md#fixing-bugs)
+- **Add or change tests** → [Writing tests](.github/CONTRIBUTING.md#writing-tests)
+- **Edit `README.md` or `docs/`** → [Documentation](.github/CONTRIBUTING.md#documentation), [setup](docs/setup.md)
+- **Open a pull request** → [Pull requests](.github/CONTRIBUTING.md#pull-requests), [Branch names](.github/CONTRIBUTING.md#branch-names)
+- **Address review findings** → [Review findings](.github/CONTRIBUTING.md#review-findings)
+- **Review a pull request or a diff** → [code review skill](.github/skills/code-review/SKILL.md); a review is read-only
+
+Configuration outranks documentation. If `pyproject.toml`, `.pre-commit-config.yaml` or a workflow contradicts the docs, trust the config and fix or report the docs.
 
 ## Commands
 
@@ -40,10 +52,29 @@ uv run --only-group docs mkdocs build --strict  # docs site
 
 ## Code
 
-- Keep it minimal: the GPU files must drop into any Python project, so never make them depend on `examples/`.
-- Keep the example package free of runtime dependencies; test tools go in the `tests` dependency group.
-- Type-hint every function, and stay compatible with the `requires-python` minimum.
-- Cover behaviour changes with a test in `tests/`; a bug fix starts with a failing test.
+- **Simplest code that solves the real case**: no option, helper, branch or abstraction for later, and no code that only tests use. Ask before a change much larger than the request.
+- **Any language**: the GPU files must drop into any project, so never make them depend on `examples/` or expect Python in the tested project.
+- **Every rented machine ends**, also when the program that started it is killed, and clean-up touches only what belongs to the same project.
+- **Fail with a clear message**: no silent fallback, and never report "passed" without a clear success.
+- **A machine's output and files are untrusted**, also file names.
+- **Type hints and a docstring** on every function, compatible with the `requires-python` minimum. Comments say why, and stale ones are corrected.
+- **No bare `except:`**; a last-resort `except Exception` needs a comment with its reason.
+- **No new runtime dependency** without agreement. The example package has none; test tools go in the `tests` dependency group.
+
+## Tests
+
+- **Bug fixes start with a failing test**, and behaviour changes come with a test in `tests/`.
+- **Test behaviour at run time**, never the text of a file, and assert the result a user relies on.
+- **Parametrize before you add a test**, with `pytest.param(..., id="...")`.
+- **Stay offline**: no test rents a machine or needs a key. Replace only the provider, the GPU and the network.
+
+## Workflow
+
+- **New features need maintainer agreement first**, in an issue.
+- **One logical change per pull request**; a refactor changes the source or the tests, not both.
+- **Existing assertions change only** when that behaviour is what the pull request changes.
+- **Review findings are claims to check**: fix a plausible one with its siblings, decline the others with a reason, and stop after the second round unless security, lost results, cost or a new fault is at stake.
+- **Report security problems** as the [security policy](.github/SECURITY.md) says, never in a public issue or pull request.
 
 ## Before You Finish
 
