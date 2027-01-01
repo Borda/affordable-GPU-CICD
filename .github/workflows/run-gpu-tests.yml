@@ -19,6 +19,7 @@ jobs:
   call-modal-gpu-tests:
     uses: ./.github/workflows/_modal-gpu-tests.yml
     with:
+      project_dir: examples/python
       gpu: ${{ inputs.gpu || 'L4' }}
       # python_version: "3.12"
       # test_path: "tests/"

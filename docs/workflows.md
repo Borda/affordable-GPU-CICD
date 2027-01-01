@@ -12,12 +12,13 @@
 
 Set these under `with:` in `label-gpu-tests.yml` or `run-gpu-tests.yml`:
 
-| Input            | Default  | Meaning                                                 |
-| ---------------- | -------- | ------------------------------------------------------- |
-| `gpu`            | `L4`     | Modal GPU type                                          |
-| `python_version` | `3.12`   | Python on the GitHub runner, not in the Modal container |
-| `test_path`      | `tests/` | Path passed to pytest                                   |
-| `pytest_args`    | `-v`     | Extra pytest arguments                                  |
+| Input            | Default  | Meaning                                                                |
+| ---------------- | -------- | ---------------------------------------------------------------------- |
+| `project_dir`    | `.`      | Folder of the project to test; not in the last version of the template |
+| `gpu`            | `L4`     | Modal GPU type                                                         |
+| `python_version` | `3.12`   | Python on the GitHub runner, not in the Modal container                |
+| `test_path`      | `tests/` | Path passed to pytest                                                  |
+| `pytest_args`    | `-v`     | Extra pytest arguments                                                 |
 
 ```yaml
 uses: ./.github/workflows/_modal-gpu-tests.yml
