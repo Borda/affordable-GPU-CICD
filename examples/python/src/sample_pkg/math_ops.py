@@ -9,11 +9,13 @@ def power(base: float, exponent: float) -> float:
         exponent: The exponent to raise the base to.
 
     Returns:
-        The result of base ** exponent.
+        The result of base ** exponent. As in Python, 0 to the power of 0 is 1.
 
     >>> power(2, 3)
     8.0
     >>> power(5, 0)
+    1.0
+    >>> power(0, 0)
     1.0
 
     """
