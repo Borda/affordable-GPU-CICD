@@ -14,6 +14,7 @@ jobs:
     uses: ./.github/workflows/_modal-gpu-tests.yml
     with:
       ref: ${{ github.event.pull_request.head.sha }}
+      project_dir: examples/python
       # gpu: "L4"
       # python_version: "3.12"
       # test_path: "tests/"
