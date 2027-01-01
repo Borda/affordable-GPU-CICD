@@ -9,7 +9,7 @@
 - Replace `src/sample_pkg/` and `tests/` with your code. In `pyproject.toml`, update `name`, `dynamic.version` and the mypy `files`, which all refer to the sample package.
 - Update the repository links in `README.md`, `mkdocs.yml` and `pyproject.toml`.
 - Adapt or delete `AGENTS.md` and `CLAUDE.md`.
-- Adapt the docs site, or delete `docs/`, `mkdocs.yml`, `../.github/workflows/build-docs.yml` and the `docs` dependency group together. Without `src/sample_pkg/` you can also delete `tests/test_modal_runner.py`, or keep it to test the runner.
+- Adapt the docs site, or delete `docs/`, `mkdocs.yml`, `.github/workflows/build-docs.yml` and the `docs` dependency group together. Without `src/sample_pkg/` you can also delete `tests/test_modal_runner.py`, or keep it to test the runner.
 - Follow the [license terms](#license) for the template files you keep.
 
 ### Existing project
