@@ -23,7 +23,7 @@ uv run --only-group docs mkdocs build --strict  # docs site
 
 ## Cost and Security
 
-- **Never start a GPU run unasked.** `modal run`, adding the `gpu-tests` label, dispatching `run-gpu-tests.yml` and pushing to `main` all spend Modal credits.
+- **Never start a GPU run unasked.** `frugal-jobs run`, `modal run`, adding the `gpu-tests` label, dispatching `run-gpu-tests.yml` and pushing to `main` all spend Modal credits.
 - **Never switch to `pull_request_target`.** It would run untrusted fork code with the Modal credentials.
 - **Keep the `gpu-tests` label gate** on pull-request GPU runs, and add no free-form ref input to manual runs.
 - **Never put `${{ }}` expressions inside `run:`.** Pass values through `env:`.

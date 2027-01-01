@@ -25,19 +25,21 @@ classifiers = [
   "Programming Language :: Python :: 3.14",
 ]
 dynamic = [ "version" ]
-dependencies = []
+dependencies = [ "modal==1.7.1" ]
 urls."Source Code" = "https://github.com/Borda/affordable-GPU-CICD"
 urls.Homepage = "https://github.com/Borda/affordable-GPU-CICD"
+scripts.frugal-jobs = "frugal_jobs.cli:main"
 
 [dependency-groups]
 docs = [
   "mkdocs~=1.6",
   "mkdocs-material~=9.7",
 ]
-tests = [ "modal", "pytest" ]
+tests = [ "pytest" ]
 
 [tool.setuptools]
 packages.find.where = [ "src" ]
+package-data.frugal_jobs = [ "on_machine/*.sh" ]
 dynamic.version = { attr = "frugal_jobs.__version__" }
 
 [tool.ruff]
