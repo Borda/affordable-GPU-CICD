@@ -11,6 +11,7 @@ import pytest
 
 SCRIPT = Path(__file__).parents[2] / "src" / "frugal_jobs" / "on_machine" / "start.sh"
 HANG_LIMIT = 90  # seconds; only catches a hang
+SHORT_LIMIT = 2  # seconds; the script counts whole seconds, so 1 could end before the program is ready
 SHELLS = [shell for shell in ("sh", "dash", "bash") if shutil.which(shell)]
 
 
@@ -87,7 +88,7 @@ class TestStartScript:
 
     def test_time_limit_stops_everything(self, start: Start) -> None:
         """A program started by the commands is stopped, too, so the output ends and the log is not lost."""
-        ended = start(f"echo before; sh -c 'echo inner; sleep {HANG_LIMIT * 10}'; echo not-reached", limit=1)
+        ended = start(f"echo before; sh -c 'echo inner; sleep {HANG_LIMIT * 10}'; echo not-reached", limit=SHORT_LIMIT)
         assert (ended.code, ended.state) == (124, "timeout run")
         assert "before\ninner" in ended.output
         assert "not-reached" not in ended.output
@@ -95,7 +96,7 @@ class TestStartScript:
     def test_program_can_save_results_at_time_limit(self, start: Start) -> None:
         """The time limit first asks a program to stop, so it can still write what it has."""
         inner = 'trap "sleep 1; echo saved > ../output/late; exit 1" TERM; while :; do sleep 0.1; done'
-        assert start(f"sh -c '{inner}'", limit=1).state == "timeout run"
+        assert start(f"sh -c '{inner}'", limit=SHORT_LIMIT).state == "timeout run"
         assert (start.root / "output" / "late").read_text(encoding="utf-8") == "saved\n"
 
     def test_install_and_run_share_time(self, start: Start) -> None:
