@@ -25,6 +25,12 @@ repos:
     hooks:
       - id: actionlint
 
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.34.0
+    hooks:
+      - id: zizmor # security of the workflows
+        files: ^\.github/
+
   - repo: https://github.com/rbubley/mirrors-prettier
     rev: v3.9.9
     hooks:
