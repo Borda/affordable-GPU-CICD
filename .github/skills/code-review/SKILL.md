@@ -1,6 +1,7 @@
-______________________________________________________________________
-
-## name: code-review description: Review pull requests and changed code of this repository for correctness, cost, security, tests, documentation, and CI. Use for code reviews and regression assessments, not implementation.
+---
+name: code-review
+description: Review pull requests and changed code of this repository for correctness, cost, security, tests, documentation, and CI. Use for code reviews and regression assessments, not implementation.
+---
 
 # Code review
 
