@@ -54,6 +54,7 @@ repos:
         args: ["--number", "--wrap=no"]
         additional_dependencies:
           - mdformat-gfm
+          - mdformat_frontmatter
       - id: mdformat
         name: mdformat (docs)
         files: ^docs/
