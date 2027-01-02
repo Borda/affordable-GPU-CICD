@@ -1,0 +1,4 @@
+rules:
+  self-repository:
+    # `actionlint` 1.7.12 refuses the new form `uses: $/...`. For a whole job both forms use the same commit.
+    disable: true

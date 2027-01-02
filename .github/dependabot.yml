@@ -4,6 +4,8 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     pull-request-branch-name:
       separator: "-"
     open-pull-requests-limit: 1
@@ -15,6 +17,8 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     pull-request-branch-name:
       separator: "-"
     open-pull-requests-limit: 5

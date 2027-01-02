@@ -221,5 +221,5 @@ test-outputs/
 .reports/
 .temp/
 
-# Lock file: a template should not pin its users
+# Lock file: the versions are pinned in pyproject.toml
 uv.lock

@@ -40,7 +40,7 @@ def fake_gpu(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     return torch
 
 
-def track(*names: str) -> None:
+def _track(*names: str) -> None:
     """Add files to a new git repository in the current directory."""
     subprocess.run(["git", "init", "-q"], check=True, timeout=30)  # noqa: S607
     subprocess.run(["git", "add", *names], check=True, timeout=30)  # noqa: S603, S607
@@ -49,7 +49,7 @@ def track(*names: str) -> None:
 def test_uploads_only_tracked_files(runner: ModuleType, tmp_path: Path) -> None:
     (tmp_path / "code.py").touch()
     (tmp_path / ".env").touch()
-    track("code.py")
+    _track("code.py")
     assert not runner._skip_upload(Path("code.py"))
     assert runner._skip_upload(Path(".env"))
 
@@ -60,7 +60,7 @@ def test_uploads_only_the_project_folder(runner: ModuleType, tmp_path: Path, mon
     project.mkdir(parents=True)
     (project / "code.py").touch()
     (tmp_path / "other.py").touch()
-    track("other.py", "examples/python/code.py")
+    _track("other.py", "examples/python/code.py")
     monkeypatch.chdir(project)
     assert runner._tracked_files() == {Path("code.py")}
     assert not runner._skip_upload(Path("code.py"))
@@ -73,7 +73,7 @@ def test_tracked_lookalike_does_not_expose_private_file(runner: ModuleType, tmp_
     (tmp_path / "link").symlink_to(".env")
     (tmp_path / "a\rb").touch()
     (tmp_path / "a\nb").touch()
-    track("link", "a\rb")
+    _track("link", "a\rb")
     assert runner._skip_upload(Path("link"))
     assert runner._skip_upload(Path("a\nb"))
     assert not runner._skip_upload(Path("a\rb"))

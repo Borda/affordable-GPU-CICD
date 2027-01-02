@@ -25,6 +25,12 @@ repos:
     hooks:
       - id: actionlint
 
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.34.0
+    hooks:
+      - id: zizmor # security of the workflows
+        files: ^\.github/
+
   - repo: https://github.com/rbubley/mirrors-prettier
     rev: v3.9.9
     hooks:
@@ -36,13 +42,15 @@ repos:
     rev: v2.4.1
     hooks:
       - id: codespell
-        additional_dependencies: [tomli]
+        additional_dependencies: [tomli==2.5.0]
 
   - repo: https://github.com/pre-commit/mirrors-mypy
     rev: v2.4.0
     hooks:
       - id: mypy
         files: ^src/
+        # the same versions as in pyproject.toml
+        additional_dependencies: ["jsonargparse[signatures]==5.0.0", modal==1.7.1, rich==15.0.0]
         pass_filenames: false # check the `files` configured in pyproject.toml
 
   - repo: https://github.com/executablebooks/mdformat
@@ -53,14 +61,14 @@ repos:
         exclude: ^docs/
         args: ["--number", "--wrap=no"]
         additional_dependencies:
-          - mdformat-gfm
-          - mdformat_frontmatter
+          - mdformat-gfm==1.0.0
+          - mdformat_frontmatter==2.3.0
       - id: mdformat
         name: mdformat (docs)
         files: ^docs/
         args: ["--number", "--wrap=no"]
         additional_dependencies:
-          - mdformat-mkdocs
+          - mdformat-mkdocs==6.0.2
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.14.10
