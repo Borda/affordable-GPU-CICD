@@ -33,13 +33,13 @@ jobs:
       - name: 📥 Download pytest output
         # The run can fail before it writes a log; the comment below then says so.
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: pytest-output
           path: test-outputs
 
       - name: 💬 Comment on PR with test results
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           RESULT: ${{ needs.run-if-labeled.result }}
         with:
@@ -95,7 +95,7 @@ jobs:
       pull-requests: write
     steps:
       - name: 🏷️ Remove label after completion
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             try {
