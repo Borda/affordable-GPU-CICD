@@ -1,4 +1,4 @@
-"""Tests of the Modal provider against a small stand-in for Modal. No account and no network is used."""
+"""Tests of the Modal provider with mocks made from the classes of Modal. No account and no network is used."""
 
 import asyncio
 import contextlib
@@ -7,15 +7,18 @@ import importlib
 import inspect
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import create_autospec
+from typing import Any
+from unittest.mock import NonCallableMagicMock, call, create_autospec
 
 import modal
 import pytest
+from modal.container_process import ContainerProcess
+from modal.types import FileEntry, SandboxState, SandboxStatus
 
 from frugal_jobs.providers.base import (
     AlreadyRunningError,
@@ -49,74 +52,100 @@ ORDER = Order(
 )
 
 
-def status(running: bool = False, reason: Reason | None = None, message: str | None = None) -> SimpleNamespace:
-    """Describe a machine the way Modal does."""
-    name = reason.value if reason else None
-    return SimpleNamespace(is_running=running, termination_reason=reason, termination_reason_name=name, message=message)
+def status(running: bool = False, reason: Reason | None = None, message: str | None = None) -> SandboxStatus:
+    """Describe a machine in Modal's own class."""
+    state = SandboxState.TERMINATED if reason else SandboxState.READY if running else SandboxState.SCHEDULED
+    return SandboxStatus(
+        state=state,
+        state_name=state.value,
+        termination_reason=reason,
+        termination_reason_name=reason.value if reason else None,
+        exit_code=None,
+        message=message,
+        since=datetime.now(UTC),
+        deadline=None,
+        is_running=running,
+        terminated_with_error=None,
+    )
 
 
-@dataclass
-class FakeSandbox:
-    """A machine that answers as the test wants."""
+def checked(original: Callable[..., object], function: Callable[..., object], *bound: object) -> Callable[..., object]:
+    """Let a function answer for one of Modal, but only to calls that fit the real signature.
 
-    object_id: str
-    app_id: str
-    tags: dict[str, str]
-    states: list[SimpleNamespace] = field(default_factory=lambda: [status(), status(running=True)])
-    exit_codes: list[int | Exception] = field(default_factory=list)
-    commands: list[tuple[str, ...]] = field(default_factory=list)
-    limits: list[int] = field(default_factory=list)
-    ended: bool = False
+    Mocks cannot check this themselves, because Modal wraps its functions.
+    """
+    signature = inspect.signature(original, **LAZY)
 
-    def status(self) -> SimpleNamespace:
-        """Return the next state, and keep the last one."""
-        return self.states.pop(0) if len(self.states) > 1 else self.states[0]
+    def answer(*args: object, **kwargs: object) -> object:
+        signature.bind(*bound, *args, **kwargs)
+        return function(*args, **kwargs)
 
-    def poll(self) -> int | None:
-        """Tell whether the machine ended."""
-        return 137 if self.ended else None
+    return answer
 
-    def terminate(self, *, wait: bool = False) -> int | None:
-        """End the machine."""
-        self.commands.append(("terminate", str(wait)))
-        self.ended = True
-        return 137 if wait else None
 
-    def exec(self, *command: str, env: dict[str, str], text: bool, timeout: int) -> SimpleNamespace:
-        """Run a command that prints two parts."""
+def mock_of(cls: type, **members: object) -> NonCallableMagicMock:
+    """Mock an object of a class of Modal. Names that the real class does not have are refused."""
+    mock = create_autospec(cls, instance=True, spec_set=True)
+    for name, member in members.items():
+        original = getattr(cls, name)
+        if callable(original):
+            getattr(mock, name).side_effect = checked(original, member, mock)
+        else:
+            setattr(mock, name, member)
+    return mock
+
+
+def machine(
+    object_id: str = "sb-1",
+    states: Sequence[SandboxStatus] = (status(running=True),),
+    exit_codes: Sequence[int | Exception] = (),
+) -> NonCallableMagicMock:
+    """Mock a machine with these states, whose commands print two parts and end with these codes, then with 0."""
+    left, codes = list(states), list(exit_codes)
+
+    def execute(*command: str, text: bool, **_: object) -> NonCallableMagicMock:
         assert not text
-        self.commands.append(command)
-        self.limits.append(timeout)
-        code = self.exit_codes.pop(0) if self.exit_codes else 0
+        code = codes.pop(0) if codes else 0
         if isinstance(code, Exception):
             raise code
-        return SimpleNamespace(stdout=iter([b"one ", b"two"]), wait=lambda: code)
+        return mock_of(ContainerProcess, stdout=iter([b"one ", b"two"]), wait=lambda: code)
+
+    sandbox = mock_of(
+        modal.Sandbox,
+        object_id=object_id,
+        status=lambda: left.pop(0) if len(left) > 1 else left[0],
+        poll=lambda: 137 if sandbox.terminate.called else None,
+        terminate=lambda wait=False: 137 if wait else None,
+        exec=execute,
+    )
+    return sandbox
 
 
 @dataclass
-class FakeModal:
-    """One Modal workspace."""
+class Workspace:
+    """What exists in one Modal workspace. Everything it hands out is a mock or a data class of Modal."""
 
     environment: str | None = None
     apps: dict[str, str] = field(default_factory=dict)
-    machines: list[FakeSandbox] = field(default_factory=list)
+    machines: list[NonCallableMagicMock] = field(default_factory=list)
+    states: list[SandboxStatus] = field(default_factory=lambda: [status(), status(running=True)])
     storage: dict[str, datetime] = field(default_factory=dict)
-    orders: list[dict[str, object]] = field(default_factory=list)
+    orders: list[dict[str, Any]] = field(default_factory=list)
     image_steps: list[object] = field(default_factory=list)
     refusals: list[Exception] = field(default_factory=list)
     build_error: Exception | None = None
     busy: bool = False
     withdrawn: int = 0
 
-    def lookup(self, name: str, *, environment_name: str | None, create_if_missing: bool) -> SimpleNamespace:
-        """Stand in for `App.lookup`."""
+    def lookup(self, name: str, *, environment_name: str | None, create_if_missing: bool) -> NonCallableMagicMock:
+        """Answer `App.lookup`."""
         assert environment_name == self.environment
         if name not in self.apps and not create_if_missing:
             raise modal.exception.NotFoundError(name)
-        return SimpleNamespace(app_id=self.apps.setdefault(name, f"ap-{len(self.apps)}"))
+        return mock_of(modal.App, app_id=self.apps.setdefault(name, f"ap-{len(self.apps)}"))
 
-    async def create(self, *command: str, app: SimpleNamespace, tags: dict[str, str], **order: object) -> FakeSandbox:
-        """Stand in for `Sandbox.create`, which waits while no GPU is free."""
+    async def create(self, *command: str, **order: object) -> NonCallableMagicMock:
+        """Answer `Sandbox.create`, which waits while no GPU is free."""
         if self.busy:
             try:
                 await asyncio.sleep(60)
@@ -125,69 +154,74 @@ class FakeModal:
         if self.refusals:
             raise self.refusals.pop(0)
         self.orders.append({"command": command, **order})
-        self.machines.append(FakeSandbox(f"sb-{len(self.machines)}", app.app_id, tags))
+        self.machines.append(machine(f"sb-{len(self.machines)}", self.states))
         return self.machines[-1]
 
-    def list_machines(self, *, app_id: str, tags: dict[str, str] | None) -> list[FakeSandbox]:
-        """Stand in for `Sandbox.list`."""
-        return [m for m in self.machines if m.app_id == app_id and (tags or {}).items() <= m.tags.items()]
+    def list_machines(self, *, app_id: str, tags: dict[str, str] | None) -> list[NonCallableMagicMock]:
+        """Answer `Sandbox.list`."""
+        return [
+            sandbox
+            for sandbox, order in zip(self.machines, self.orders, strict=True)
+            if order["app"].app_id == app_id and (tags or {}).items() <= order["tags"].items()
+        ]
 
     def storage_folder(
         self, name: str, *, environment_name: str | None, create_if_missing: bool = False, version: int | None = None
-    ) -> SimpleNamespace:
-        """Stand in for `Volume.from_name`."""
+    ) -> NonCallableMagicMock:
+        """Answer `Volume.from_name`."""
         assert environment_name == self.environment
         if create_if_missing:
             assert version == 2  # only this version saves at once on request
             self.storage.setdefault(name, datetime.now(UTC))
-        entries = [SimpleNamespace(path="junit", type=FOLDER), SimpleNamespace(path="junit/a.xml", type=FILE)]
-        return SimpleNamespace(
-            name=name, iterdir=lambda path, recursive: entries, read_file=lambda path: iter([path.encode()])
+        entries = [FileEntry("junit", FOLDER, 0, 0), FileEntry("junit/a.xml", FILE, 0, 11)]
+        return mock_of(
+            modal.Volume,
+            name=name,
+            iterdir=lambda path, recursive: iter(entries),
+            read_file=lambda path: iter([path.encode()]),
         )
 
-    def list_storage(self, *, created_before: datetime | None, environment_name: str) -> list[SimpleNamespace]:
-        """Stand in for `Volume.objects.list`."""
+    def list_storage(self, *, created_before: datetime | None, environment_name: str) -> list[NonCallableMagicMock]:
+        """Answer `Volume.objects.list`."""
         assert environment_name == (self.environment or "")
         found = [name for name, made in self.storage.items() if created_before is None or made < created_before]
-        return [SimpleNamespace(name=name) for name in found]
+        return [mock_of(modal.Volume, name=name) for name in found]
 
     def delete_storage(self, name: str, *, allow_missing: bool, environment_name: str | None) -> None:
-        """Stand in for `Volume.objects.delete`."""
+        """Answer `Volume.objects.delete`."""
         assert (allow_missing, environment_name) == (True, self.environment)
         del self.storage[name]
 
-    def image(self, source: str) -> SimpleNamespace:
-        """Stand in for an `Image`, which notes its steps."""
+    def image(self, source: str) -> NonCallableMagicMock:
+        """Answer `Image.from_registry` with an image that notes its steps."""
         self.image_steps.append(source)
 
-        def build(app: SimpleNamespace) -> None:
+        def build(app: NonCallableMagicMock) -> None:
             if self.build_error:
                 raise self.build_error
 
-        image = SimpleNamespace(object_id="im-1", build=build)
-        image.run_commands = lambda command: self.image_steps.append(command) or image
-        image.add_local_file = lambda local, remote, copy: (
-            self.image_steps.append((Path(local).read_bytes(), remote, copy)) or image
+        image = mock_of(
+            modal.Image,
+            object_id="im-1",
+            build=build,
+            run_commands=lambda command: self.image_steps.append(command) or image,
+            add_local_file=lambda local, remote, copy: (
+                self.image_steps.append((Path(local).read_bytes(), remote, copy)) or image
+            ),
         )
         return image
 
 
 @pytest.fixture
-def fake(monkeypatch: pytest.MonkeyPatch) -> FakeModal:
+def fake(monkeypatch: pytest.MonkeyPatch) -> Workspace:
     """Replace every function of Modal that the provider uses. Calls must fit the real signatures."""
-    fake = FakeModal()
+    fake = Workspace()
 
     def stand_in(owner: object, name: str, function: Callable[..., object]) -> None:
         original = getattr(owner, name)
-        signature = inspect.signature(original, **LAZY)
         # Some functions of the client are bound in a way that leaves `self` in their signature.
         bound = original.args if isinstance(original, functools.partial) else ()
-
-        def checked(*args: object, **kwargs: object) -> object:
-            signature.bind(*bound, *args, **kwargs)
-            return function(*args, **kwargs)
-
-        monkeypatch.setattr(owner, name, checked)
+        monkeypatch.setattr(owner, name, checked(original, function, *bound))
 
     @contextlib.contextmanager
     def enable_output() -> Iterator[None]:
@@ -216,8 +250,8 @@ def pauses() -> list[float]:
 
 
 @pytest.fixture
-def provider(fake: FakeModal, pauses: list[float]) -> ModalProvider:
-    """Connect a project to the stand-in."""
+def provider(fake: Workspace, pauses: list[float]) -> ModalProvider:
+    """Connect a project to the workspace of the test."""
     return ModalProvider("owner/project", sleep=pauses.append, clock=lambda: sum(pauses))
 
 
@@ -225,11 +259,11 @@ class TestNames:
     """Names decide what the clean-up may touch."""
 
     @pytest.mark.parametrize("other", ["owner-project", "owner/project2", "Owner/project"])
-    def test_similar_projects_differ(self, fake: FakeModal, other: str) -> None:
+    def test_similar_projects_differ(self, fake: Workspace, other: str) -> None:
         """Two projects never share an app, even when their readable names are equal."""
         assert ModalProvider(other).app_name != ModalProvider("owner/project").app_name
 
-    def test_long_names_fit_limit_of_modal(self, fake: FakeModal) -> None:
+    def test_long_names_fit_limit_of_modal(self, fake: Workspace) -> None:
         """Modal refuses names of 64 characters and more."""
         provider = ModalProvider("o" * 50 + "/" + "p" * 100)
         provider.rent(replace(ORDER, name="ž job " * 40))
@@ -240,13 +274,13 @@ class TestNames:
 class TestPrepare:
     """The image, which is made before a GPU is paid."""
 
-    def test_default_image_has_python_and_tools(self, provider: ModalProvider, fake: FakeModal) -> None:
+    def test_default_image_has_python_and_tools(self, provider: ModalProvider, fake: Workspace) -> None:
         """Without an own image, the chosen Python, Git and Make are there."""
         provider.prepare(ORDER)
         assert fake.image_steps[0] == "ghcr.io/astral-sh/uv:python3.12-bookworm-slim"
         assert "git make" in fake.image_steps[1]
 
-    def test_own_image_is_changed_by_setup_only(self, provider: ModalProvider, fake: FakeModal) -> None:
+    def test_own_image_is_changed_by_setup_only(self, provider: ModalProvider, fake: Workspace) -> None:
         """The commands travel as a file, so quotes and line ends in them cannot break anything."""
         provider.prepare(replace(ORDER, image="rust:1", setup="apt-get install 'x'\necho \"$HOME\""))
         assert fake.image_steps[:2] == [
@@ -254,13 +288,13 @@ class TestPrepare:
             (b"apt-get install 'x'\necho \"$HOME\"\n", "/frugal-jobs-setup.sh", True),
         ]
 
-    def test_failed_setup_is_told_apart(self, provider: ModalProvider, fake: FakeModal) -> None:
+    def test_failed_setup_is_told_apart(self, provider: ModalProvider, fake: Workspace) -> None:
         """A failing command of the project is not a problem with Modal, whose reason starts in the second line."""
         fake.build_error = modal.exception.ImageBuildError("failed with the exception:\nno space", "im-1")
         with pytest.raises(SetupFailedError, match=r"^failed with the exception: no space$"):
             provider.prepare(ORDER)
 
-    def test_refused_key_says_what_to_check(self, provider: ModalProvider, fake: FakeModal) -> None:
+    def test_refused_key_says_what_to_check(self, provider: ModalProvider, fake: Workspace) -> None:
         """The most common mistake of a new project gets a helpful message."""
         fake.build_error = modal.exception.AuthError("token missing")
         with pytest.raises(ProviderError, match="MODAL_TOKEN_ID"):
@@ -270,7 +304,7 @@ class TestPrepare:
 class TestRent:
     """Renting a machine."""
 
-    def test_order_has_gpus_and_limits(self, provider: ModalProvider, fake: FakeModal) -> None:
+    def test_order_has_gpus_and_limits(self, provider: ModalProvider, fake: Workspace) -> None:
         """Every kind of GPU gets the full number, and the machine ends by itself in any case."""
         provider.rent(ORDER)
         order = fake.orders[0]
@@ -278,14 +312,14 @@ class TestRent:
         assert (order["cpu"], order["memory"]) == ((1.0, 4), (2048, 16384))
         assert (order["command"], order["timeout"]) == (("sleep", "3720"), 3780)
 
-    def test_waits_while_modal_refuses(self, provider: ModalProvider, fake: FakeModal, pauses: list[float]) -> None:
+    def test_waits_while_modal_refuses(self, provider: ModalProvider, fake: Workspace, pauses: list[float]) -> None:
         """A short rush does not fail the job."""
         fake.refusals = [modal.exception.ResourceExhaustedError("busy")] * 2
         provider.rent(ORDER)
         assert pauses[:2] == [5, 10]
 
     def test_gives_up_when_modal_keeps_refusing(
-        self, provider: ModalProvider, fake: FakeModal, pauses: list[float]
+        self, provider: ModalProvider, fake: Workspace, pauses: list[float]
     ) -> None:
         """Waiting for Modal counts as waiting for a GPU."""
         fake.refusals = [modal.exception.ResourceExhaustedError("busy")] * 100
@@ -293,30 +327,27 @@ class TestRent:
             provider.rent(ORDER)
         assert sum(pauses) < ORDER.start_timeout
 
-    def test_order_is_withdrawn_when_no_gpu_is_free(self, fake: FakeModal) -> None:
+    def test_order_is_withdrawn_when_no_gpu_is_free(self, fake: Workspace) -> None:
         """Modal would wait for 21 minutes, whatever `start-timeout` says."""
         fake.busy = True
         with pytest.raises(NoMachineError, match="L4 or A10"):
             ModalProvider("owner/project").rent(replace(ORDER, start_timeout=1))
         assert fake.withdrawn == 1
 
-    def test_gives_up_when_no_gpu_is_free(
-        self, provider: ModalProvider, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
-    ) -> None:
+    def test_gives_up_when_no_gpu_is_free(self, provider: ModalProvider, fake: Workspace, pauses: list[float]) -> None:
         """After `start-timeout`, the job ends instead of waiting for an hour."""
-        monkeypatch.setattr(FakeSandbox, "status", lambda self: status())
+        fake.states = [status()]
         with pytest.raises(NoMachineError, match="L4 or A10"):
             provider.rent(ORDER)
         assert sum(pauses) == ORDER.start_timeout
 
-    def test_reports_machine_that_never_started(self, provider: ModalProvider, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_reports_machine_that_never_started(self, provider: ModalProvider, fake: Workspace) -> None:
         """The reason of Modal is shown."""
-        ended = status(reason=Reason.SCHEDULING_TIMEOUT, message="no capacity")
-        monkeypatch.setattr(FakeSandbox, "status", lambda self: ended)
+        fake.states = [status(reason=Reason.SCHEDULING_TIMEOUT, message="no capacity")]
         with pytest.raises(NoMachineError, match="no capacity"):
             provider.rent(ORDER)
 
-    def test_name_in_use_is_another_job(self, provider: ModalProvider, fake: FakeModal) -> None:
+    def test_name_in_use_is_another_job(self, provider: ModalProvider, fake: Workspace) -> None:
         """The caller must know this case, so that it leaves the other machine alone."""
         fake.refusals = [modal.exception.AlreadyExistsError("name")]
         with pytest.raises(AlreadyRunningError):
@@ -326,23 +357,18 @@ class TestRent:
 class TestModalMachine:
     """Working on a machine."""
 
-    @pytest.fixture
-    def sandbox(self) -> FakeSandbox:
-        """Create a running machine."""
-        return FakeSandbox("sb-1", "ap-1", {}, states=[status(running=True)])
-
-    def test_passes_on_output_and_exit_code(self, sandbox: FakeSandbox) -> None:
+    def test_passes_on_output_and_exit_code(self) -> None:
         """Output arrives in the parts in which it was sent."""
-        sandbox.exit_codes = [3]
+        sandbox = machine(exit_codes=[3])
         parts: list[bytes] = []
         assert ModalMachine(sandbox).execute(["make"], parts.append, limit=7) == 3
         assert parts == [b"one ", b"two"]
-        assert sandbox.limits == [7]
+        assert sandbox.exec.call_args.kwargs["timeout"] == 7
 
     @pytest.mark.parametrize("end", [-1, modal.exception.ConflictError("gone"), OSError("network")])
-    def test_lost_contact_gives_no_exit_code(self, sandbox: FakeSandbox, end: int | Exception) -> None:
+    def test_lost_contact_gives_no_exit_code(self, end: int | Exception) -> None:
         """An unknown end is never mistaken for an exit code."""
-        sandbox.exit_codes = [end]
+        sandbox = machine(exit_codes=[end])
         assert ModalMachine(sandbox).execute(["make"], lambda part: None, limit=7) is None
 
     @pytest.mark.parametrize(
@@ -355,34 +381,36 @@ class TestModalMachine:
             (Reason.PLATFORM_ERROR, Ending.OTHER),
         ],
     )
-    def test_explains_end(self, sandbox: FakeSandbox, reason: Reason, ending: Ending) -> None:
+    def test_explains_end(self, reason: Reason, ending: Ending) -> None:
         """Modal's reasons become ours, and its message is kept."""
-        sandbox.states = [status(reason=reason, message="why")]
+        sandbox = machine(states=[status(reason=reason, message="why")])
         assert ModalMachine(sandbox).gone() == Gone(ending, "why")
 
-    def test_running_machine_is_not_gone(self, sandbox: FakeSandbox) -> None:
+    def test_running_machine_is_not_gone(self) -> None:
         """No reason means that it still runs."""
-        assert ModalMachine(sandbox).gone() is None
+        assert ModalMachine(machine()).gone() is None
 
-    def test_saves_files_before_end(self, sandbox: FakeSandbox) -> None:
+    def test_saves_files_before_end(self) -> None:
         """Files of the last seconds are saved, and the end is complete before they are read."""
+        sandbox = machine()
         ModalMachine(sandbox).give_back()
-        assert sandbox.commands[0][-2:] == ("sync", "/frugal-jobs/output")
-        assert sandbox.commands[1] == ("terminate", "True")
+        save, end = sandbox.method_calls
+        assert (save[0], save.args[-2:]) == ("exec", ("sync", "/frugal-jobs/output"))
+        assert end == call.terminate(wait=True)
 
-    def test_failed_saving_is_reported_after_end(self, sandbox: FakeSandbox) -> None:
+    def test_failed_saving_is_reported_after_end(self) -> None:
         """The machine ends in any case, because it costs money."""
-        sandbox.exit_codes = [1]
+        sandbox = machine(exit_codes=[1])
         with pytest.raises(ProviderError, match="newest files"):
             ModalMachine(sandbox).give_back()
-        assert sandbox.ended
+        sandbox.terminate.assert_called_once_with(wait=True)
 
 
 class TestCleanUp:
     """Nothing of this project stays, and nothing else is touched."""
 
     @pytest.fixture
-    def workspace(self, fake: FakeModal, provider: ModalProvider) -> FakeModal:
+    def workspace(self, fake: Workspace, provider: ModalProvider) -> Workspace:
         """Fill the workspace with two jobs of this project, one of another and foreign storage."""
         provider.rent(ORDER)
         provider.rent(replace(ORDER, name="other job 1-1"))
@@ -391,14 +419,14 @@ class TestCleanUp:
         fake.storage[f"{provider.app_name}.my-own-data"] = datetime.now(UTC)
         return fake
 
-    def test_removes_one_job(self, provider: ModalProvider, workspace: FakeModal) -> None:
+    def test_removes_one_job(self, provider: ModalProvider, workspace: Workspace) -> None:
         """Only the machine and the files of this job go."""
         assert len(provider.remove(ORDER.name)) == 2
-        assert [machine.ended for machine in workspace.machines] == [True, False, False]
+        assert [machine.terminate.called for machine in workspace.machines] == [True, False, False]
         assert len(workspace.storage) == 4
 
     def test_lost_connection_while_reading_is_clear(
-        self, provider: ModalProvider, workspace: FakeModal, monkeypatch: pytest.MonkeyPatch
+        self, provider: ModalProvider, workspace: Workspace, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The content is read late, but its errors are still ours, so that the job can go on."""
 
@@ -406,24 +434,24 @@ class TestCleanUp:
             yield b"half"
             raise modal.exception.ConnectionError("lost")
 
-        entry = SimpleNamespace(path="a", type=FILE)
-        folder = SimpleNamespace(iterdir=lambda path, recursive: [entry], read_file=broken)
+        entries = iter([FileEntry("a", FILE, 0, 4)])
+        folder = mock_of(modal.Volume, iterdir=lambda path, recursive: entries, read_file=broken)
         monkeypatch.setattr(modal.Volume, "from_name", lambda *args, **kwargs: folder)
         content = next(provider.saved_files(ORDER.name)).content
         with pytest.raises(ProviderError, match="lost"):
             list(content)
 
-    def test_second_removal_finds_nothing(self, provider: ModalProvider, workspace: FakeModal) -> None:
+    def test_second_removal_finds_nothing(self, provider: ModalProvider, workspace: Workspace) -> None:
         """The step after a normal job can always run."""
         provider.remove(ORDER.name)
         assert provider.remove(ORDER.name) == []
 
-    def test_lists_without_changing(self, provider: ModalProvider, workspace: FakeModal) -> None:
+    def test_lists_without_changing(self, provider: ModalProvider, workspace: Workspace) -> None:
         """Two machines and two folders belong to this project."""
         assert len(provider.leftovers()) == 4
-        assert not any(machine.ended for machine in workspace.machines)
+        assert not any(machine.terminate.called for machine in workspace.machines)
 
-    def test_old_files_go_and_new_ones_stay(self, provider: ModalProvider, workspace: FakeModal) -> None:
+    def test_old_files_go_and_new_ones_stay(self, provider: ModalProvider, workspace: Workspace) -> None:
         """Files older than a day were forgotten; newer ones may belong to a running job."""
         old = datetime.now(UTC) - timedelta(hours=25)
         first, second = [name for name in workspace.storage if name.startswith(provider.app_name + ".")][:2]
@@ -432,23 +460,18 @@ class TestCleanUp:
         assert {second, "datasets"} <= workspace.storage.keys()
 
     def test_removes_everything_of_project(
-        self, provider: ModalProvider, workspace: FakeModal, monkeypatch: pytest.MonkeyPatch
+        self, provider: ModalProvider, workspace: Workspace, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Another project and data with other names survive, and the app is stopped by its exact name."""
-        commands = []
-
-        def run(command: list[str], **_: object) -> SimpleNamespace:
-            commands.append(command)
-            return SimpleNamespace(returncode=0, stderr=b"")
-
+        run = create_autospec(subprocess.run, return_value=subprocess.CompletedProcess([], 0, b"", b""))
         monkeypatch.setattr(subprocess, "run", run)
         assert len(provider.remove_all()) == 5
-        assert [machine.ended for machine in workspace.machines] == [True, True, False]
+        assert [machine.terminate.called for machine in workspace.machines] == [True, True, False]
         assert len(workspace.storage) == 3
-        assert commands[0][1:] == ["-I", "-m", "modal", "app", "stop", provider.app_name, "--yes"]
+        assert run.call_args.args[0][1:] == ["-I", "-m", "modal", "app", "stop", provider.app_name, "--yes"]
 
     def test_silent_stop_of_app_is_clear(
-        self, provider: ModalProvider, workspace: FakeModal, monkeypatch: pytest.MonkeyPatch
+        self, provider: ModalProvider, workspace: Workspace, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A command that never answers gives a message, not a traceback."""
         silent = create_autospec(subprocess.run, side_effect=subprocess.TimeoutExpired("modal", 1))
@@ -461,8 +484,8 @@ class TestCleanUp:
         assert provider.leftovers() == provider.remove_all() == provider.remove("any") == []
 
 
-def test_every_call_uses_chosen_environment(fake: FakeModal, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The stand-in refuses a call that forgets the environment."""
+def test_every_call_uses_chosen_environment(fake: Workspace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The workspace refuses a call that forgets the environment."""
     monkeypatch.setenv("MODAL_ENVIRONMENT", "before")
     fake.environment = "ci"
     provider = ModalProvider("owner/project", "ci", sleep=lambda seconds: None)
