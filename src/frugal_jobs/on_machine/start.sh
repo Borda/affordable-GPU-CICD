@@ -12,7 +12,8 @@ rm -f "$root/state" "$root/expired"
 mkdir -p "$root/output"
 cd "$root/project" || exit 90
 
-shell="sh -e"
+# Without `pipefail`, `pytest | tee log` would pass with failing tests. A shell that lacks it ends with an error.
+shell="sh -eo pipefail"
 command -v bash >/dev/null 2>&1 && shell="bash -eo pipefail"
 # With `setsid`, a phase and everything it starts form one group that can be stopped together.
 group=

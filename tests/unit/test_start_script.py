@@ -4,7 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -85,6 +85,15 @@ class TestStartScript:
     def test_failure_left_of_pipe_counts(self, start: Start) -> None:
         """With bash, a failing test command piped into `tee` fails the job."""
         assert start("false | cat").state == "run 1"
+
+    def test_failure_left_of_pipe_counts_without_bash(self, start: Start, tmp_path: Path) -> None:
+        """A shell that cannot notice this failure is refused, so the job never counts as passed."""
+        tools = tmp_path / "tools-without-bash"
+        tools.mkdir()
+        for name in ("cat", "date", "dirname", "mkdir", "rm", "sh", "sleep"):
+            (tools / name).symlink_to(shutil.which(name))
+        without_bash = replace(start, shell=shutil.which(start.shell), path=str(tools))
+        assert without_bash("false | cat").code != 0
 
     def test_time_limit_stops_everything(self, start: Start) -> None:
         """A program started by the commands is stopped, too, so the output ends and the log is not lost."""

@@ -53,8 +53,8 @@ class LocalMachine(Machine):
             raise self.provider.interrupt
         if self.provider.lost:
             return None
-        if command[0] == "cat" and self.provider.half_answer:
-            output(self.provider.half_answer)
+        if command[0] in self.provider.half_answers:
+            output(self.provider.half_answers[command[0]])
             return None
         done = subprocess.run(  # noqa: S603
             command,
@@ -86,7 +86,7 @@ class LocalProvider(Provider):
     path: str
     lost: Gone | None = None
     interrupt: BaseException | None = None
-    half_answer: bytes = b""
+    half_answers: dict[str, bytes] = field(default_factory=dict)
     refuse_give_back: ProviderError | None = None
     refuse_setup: ProviderError | None = None
     refuse_rent: ProviderError | None = None
@@ -248,10 +248,18 @@ class TestRunJob:
         assert (run.output / "a").read_text(encoding="utf-8") == "kept\n"
         assert "disk full" in run.screen.getvalue()
 
-    def test_contact_lost_while_reading_result_is_no_success(self, run: Run) -> None:
-        """Only a complete answer counts."""
-        run.provider.half_answer = b"run 0"
-        assert run("true").outcome is Outcome.LOST
+    @pytest.mark.parametrize(
+        ("command", "answer", "detail"),
+        [
+            pytest.param("nvidia-smi", b"no contact", "The GPUs could not be checked. no contact", id="gpu-check"),
+            pytest.param("tar", b"no contact", "The files could not be unpacked. no contact", id="unpacking"),
+            pytest.param("cat", b"run 0", "The commands ended without a result (exit code 0).", id="reading-result"),
+        ],
+    )
+    def test_lost_contact_is_lost_machine(self, run: Run, command: str, answer: bytes, detail: str) -> None:
+        """Only a complete answer counts, and nobody is sent to look for a fault in the GPU or the image."""
+        run.provider.half_answers = {command: answer}
+        assert run("true") == Result(Outcome.LOST, detail)
 
     def test_wrong_number_of_gpus_stops_before_install(self, run: Run) -> None:
         """Tests for two GPUs could pass by skipping when there is only one."""

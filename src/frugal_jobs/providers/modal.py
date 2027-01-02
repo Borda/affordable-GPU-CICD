@@ -36,9 +36,10 @@ from frugal_jobs.providers.base import (  # noqa: E402
 #: Images with Python and `uv`, published by the authors of `uv`.
 DEFAULT_IMAGE = "ghcr.io/astral-sh/uv:python{python}-bookworm-slim"
 DEFAULT_TOOLS = "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates git make"
+# Without `pipefail`, a failure left of a pipe would not count. A shell that lacks it ends with an error.
 RUN_SETUP = (
     "if command -v bash >/dev/null 2>&1; then bash -eo pipefail /frugal-jobs-setup.sh; "
-    "else sh -e /frugal-jobs-setup.sh; fi"
+    "else sh -eo pipefail /frugal-jobs-setup.sh; fi"
 )
 #: Seconds to wait before trying again when Modal refuses a new machine.
 PAUSES = (5, 10, 20, 40, 60)

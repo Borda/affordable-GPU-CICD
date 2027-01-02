@@ -217,6 +217,8 @@ def _use_machine(
 def _check_gpus(machine: Machine, expected: int, log: Log) -> Result | None:
     """Compare the GPUs with the order, before anything is installed."""
     code, text = machine.ask("nvidia-smi", "--query-gpu=name,driver_version,memory.total", "--format=csv,noheader")
+    if code is None:
+        return _gone(machine) or Result(Outcome.LOST, f"The GPUs could not be checked. {text[:300]}")
     found = [line.strip() for line in text.splitlines() if line.strip()] if code == 0 else []
     for gpu in found:
         log.say(f"GPU: {gpu}")
@@ -236,6 +238,8 @@ def _send(machine: Machine, archive: Path, log: Log) -> Result | None:
     code, text = machine.ask("tar", "-x", "-f", target, "-C", machine.root)
     if code == 0:
         return None
+    if code is None:
+        return _gone(machine) or Result(Outcome.LOST, f"The files could not be unpacked. {text[:300]}")
     log.say(text)
     return _gone(machine) or Result(Outcome.LOST, "The files could not be unpacked. The image needs the program `tar`.")
 
