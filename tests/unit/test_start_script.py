@@ -12,6 +12,7 @@ import pytest
 SCRIPT = Path(__file__).parents[2] / "src" / "frugal_jobs" / "on_machine" / "start.sh"
 HANG_LIMIT = 90  # seconds; only catches a hang
 SHORT_LIMIT = 2  # seconds; the script counts whole seconds, so 1 could end before the program is ready
+TOOLS = ("cat", "date", "dirname", "mkdir", "rm", "sh", "sleep")  # what the script itself needs
 SHELLS = [shell for shell in ("sh", "dash", "bash") if shutil.which(shell)]
 
 
@@ -45,6 +46,14 @@ class Start:
             check=False,
         )
         return Ended(done.returncode, done.stdout.decode(), (self.root / "state").read_text(encoding="utf-8").strip())
+
+    def with_tools(self, *names: str) -> "Start":
+        """Return the same machine with only these programs."""
+        tools = self.root.parent / "few-tools"
+        tools.mkdir()
+        for name in names:
+            (tools / name).symlink_to(shutil.which(name, path=self.path))
+        return replace(self, shell=shutil.which(self.shell), path=str(tools))
 
 
 @pytest.fixture(params=SHELLS)
@@ -86,14 +95,16 @@ class TestStartScript:
         """With bash, a failing test command piped into `tee` fails the job."""
         assert start("false | cat").state == "run 1"
 
-    def test_failure_left_of_pipe_counts_without_bash(self, start: Start, tmp_path: Path) -> None:
+    def test_failure_left_of_pipe_counts_without_bash(self, start: Start) -> None:
         """A shell that cannot notice this failure is refused, so the job never counts as passed."""
-        tools = tmp_path / "tools-without-bash"
-        tools.mkdir()
-        for name in ("cat", "date", "dirname", "mkdir", "rm", "sh", "sleep"):
-            (tools / name).symlink_to(shutil.which(name))
-        without_bash = replace(start, shell=shutil.which(start.shell), path=str(tools))
-        assert without_bash("false | cat").code != 0
+        assert start.with_tools(*TOOLS, "setsid")("false | cat").code != 0
+
+    def test_image_without_setsid_is_refused(self, start: Start) -> None:
+        """A program left in the background could not be stopped, and would hold the job until its time limit."""
+        ended = start.with_tools(*TOOLS, "bash")("echo not-reached")
+        assert ended.state == "run 127"
+        assert "setsid" in ended.output
+        assert "not-reached" not in ended.output
 
     def test_time_limit_stops_everything(self, start: Start) -> None:
         """A program started by the commands is stopped, too, so the output ends and the log is not lost."""

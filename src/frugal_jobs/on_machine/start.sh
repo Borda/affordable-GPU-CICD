@@ -15,18 +15,17 @@ cd "$root/project" || exit 90
 # Without `pipefail`, `pytest | tee log` would pass with failing tests. A shell that lacks it ends with an error.
 shell="sh -eo pipefail"
 command -v bash >/dev/null 2>&1 && shell="bash -eo pipefail"
-# With `setsid`, a phase and everything it starts form one group that can be stopped together.
-group=
-command -v setsid >/dev/null 2>&1 && group=setsid
 
 send() { # SIGNAL PID
-    if [ -n "$group" ]; then kill "-$1" "-$2"; else kill "-$1" "$2"; fi 2>/dev/null
+    kill "-$1" "-$2" 2>/dev/null # the minus before the number means the whole group
 }
 
 phase() { # NAME
     [ -s "$root/job/$1.sh" ] || return 0
     echo "== $1"
-    $group $shell "$root/job/$1.sh" </dev/null &
+    # `setsid` puts a phase and everything it starts into one group that can be stopped together. An image
+    # without it fails here, because a program left in the background would hold the job until the time limit.
+    setsid $shell "$root/job/$1.sh" </dev/null &
     pid=$!
     left=$((end - $(date +%s)))
     [ "$left" -gt 0 ] || left=0
