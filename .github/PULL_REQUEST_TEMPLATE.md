@@ -6,7 +6,7 @@
 
 ## Checklist
 
-- [ ] The issue is linked; a new feature was agreed on there first.
+- [ ] The issue is linked, and a new feature was agreed on there first. Typos and small documentation fixes need no issue.
 - [ ] Tests cover the change, and a bug fix has a test that fails without it.
 - [ ] The pages in `docs/` that describe the change are updated.
 - [ ] `pytest` and `pre-commit run --all-files` pass.

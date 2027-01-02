@@ -26,7 +26,7 @@ Add the `gpu-tests` label to a pull request and the results come back as a comme
 
 ## Contributing
 
-Ideas, fixes and stories about how you adapted the template are welcome as [issues](https://github.com/Borda/affordable-GPU-CICD/issues) or pull requests. The [contributing guide](.github/CONTRIBUTING.md) explains the setup and the rules, and the [security policy](.github/SECURITY.md) how to report a vulnerability.
+Ideas, fixes and stories about how you adapted the template are welcome as [issues](https://github.com/Borda/affordable-GPU-CICD/issues) or pull requests. The [contributing guide](.github/CONTRIBUTING.md) explains the setup and the rules, and the [security policy](.github/SECURITY.md) explains how to report a vulnerability.
 
 ## License
 
