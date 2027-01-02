@@ -59,7 +59,8 @@ uv run --only-group docs mkdocs build --strict  # docs site
 - **A machine's output and files are untrusted**, also file names.
 - **Type hints and a docstring** on every function, compatible with the `requires-python` minimum. Comments say why, and stale ones are corrected.
 - **No bare `except:`**; a last-resort `except Exception` needs a comment with its reason.
-- **No new runtime dependency** without agreement, and every dependency pinned to one version in `pyproject.toml`. The example package has none; test tools go in the `tests` dependency group.
+- **No new runtime dependency** without agreement, and every dependency pinned to one version in `pyproject.toml`. The example package has none; test tools go in the `tests` dependency group. Each provider's package is an extra of its own, such as `frugal-jobs[modal]`.
+- **Use what our packages offer** (`jsonargparse`, `rich`) before writing own code.
 
 ## Tests
 
@@ -67,6 +68,8 @@ uv run --only-group docs mkdocs build --strict  # docs site
 - **Test behaviour at run time**, never the text of a file, and assert the result a user relies on.
 - **Parametrize before you add a test**, with `pytest.param(..., id="...")`.
 - **Stay offline**: no test rents a machine or needs a key. Replace only the provider, the GPU and the network.
+- **Mock the real class** with `create_autospec(..., spec_set=True)`, never a hand-written copy of it. A stand-in for our own interface is a subclass of it.
+- **Helper functions in tests start with `_`**; tests, fixtures and functions inside another function do not.
 
 ## Workflow
 

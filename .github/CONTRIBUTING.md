@@ -40,7 +40,7 @@ uv venv && uv pip install -e . --group tests && uv run --no-sync pytest
 ## GPU runs cost money
 
 - **Your pull request does not start a GPU run.** A maintainer reads the code first. For a branch of this repository they then add the `gpu-tests` label, and every new push needs the label again. The label does nothing on a pull request from a fork: there the maintainer first pushes the reviewed code to a branch here.
-- **Say in the pull request when a change needs a GPU run**, and what the run should prove. Changes to the runner, to the machine image or to a GPU workflow always need one, because the tests here do not cover them.
+- **Say in the pull request when a change needs a GPU run**, and what the run should prove. Changes to the runner, to the machine image, to a GPU workflow or to how `frugal-jobs` rents, uses and removes a machine always need one. Mocks prove that a call is valid, but not what the provider does with it.
 - **Every push to `main` starts a GPU run**, so a merge costs a little, too.
 - **You can test in your own account.** [Modal runner](../docs/runner.md#run-it-locally) explains how to start a run from your computer. Each run costs money.
 
@@ -100,6 +100,7 @@ Prefer the simplest change that solves the real case.
 - **Comments say why**, not what: a hidden constraint, a workaround, a choice that looks odd. After a change, correct the comments around it that describe the old behavior.
 - **Catch specific exceptions**, never with a bare `except:`. A last-resort `except Exception` needs a comment with its reason.
 - **Do not add a helper for one line with one caller**, unless it guards a rule that is easy to get wrong. Look first for an existing function that a small change would let cover both cases.
+- **Use what our packages already offer** before you write your own code: `jsonargparse` for options, their types and their help, `rich` for the terminal. Where own code stays, a comment says what the package cannot do.
 - **Do not leave code that only tests use.**
 - **A new option or branch needs a user** who can really meet that case. Nothing is built for later.
 - **Fail with a clear message.** No silent fallback, and no retry without a failure that really happened. A check that cannot judge its input must not say "passed".
@@ -115,6 +116,7 @@ These rules protect the people who use this project:
 - **Pin outside actions to a full commit**, with the version in a comment behind it.
 - **A new runtime dependency needs agreement first.**
 - **Pin every dependency to one version** in `pyproject.toml`. There is no lock file in the repository. The examples are free of this, because they are made to be copied.
+- **The package of a provider is an extra of its own**, such as `frugal-jobs[modal]`. Import it only when it is used, and name the missing extra in the error message.
 
 ## Writing tests
 
@@ -124,6 +126,9 @@ These rules protect the people who use this project:
 - **Cover real or plausible cases**, not a branch for its own sake. If no user can reach a branch, delete the branch.
 - **Merge similar tests with parametrization.** Before you add a test, look for one that a new `pytest.param(..., id="...")` would extend.
 - **Replace only what is outside**: the provider, the GPU and the network. No test rents a machine or needs a key.
+- **Build mocks from the real class**, with `create_autospec(..., spec_set=True)`, and use the real data classes of a package where it has them. A class that only imitates the real one still passes after the package has changed. `create_autospec` does not check the arguments of functions that a package wraps, as Modal does; `_mock_of` in `tests/providers/test_modal.py` checks them, too.
+- **A stand-in for our own interface is a subclass of it**, such as `LocalProvider(Provider)`.
+- **Start the name of a helper function with `_`**, such as `_machine()`, so that it cannot be taken for a test or a fixture. Fixtures keep plain names, because tests ask for them by name. Functions inside another function need no `_`.
 - **Import at the top of the file**, not inside a test.
 
 ## Documentation

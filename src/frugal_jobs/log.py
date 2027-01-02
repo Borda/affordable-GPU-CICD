@@ -22,6 +22,7 @@ def plain(text: str) -> str:
         >>> plain("\x1b[31mred\x1b[0m\r\n10%\r20%")
         'red\n10%\n20%'
     """
+    # `Text.from_ansi` of `rich` keeps some control characters and drops the text before a `\r`.
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     return _CONTROL_CHARACTER.sub("", _ESCAPE_SEQUENCE.sub("", text))
 

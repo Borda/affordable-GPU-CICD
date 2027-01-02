@@ -52,7 +52,7 @@ ORDER = Order(
 )
 
 
-def status(running: bool = False, reason: Reason | None = None, message: str | None = None) -> SandboxStatus:
+def _status(running: bool = False, reason: Reason | None = None, message: str | None = None) -> SandboxStatus:
     """Describe a machine in Modal's own class."""
     state = SandboxState.TERMINATED if reason else SandboxState.READY if running else SandboxState.SCHEDULED
     return SandboxStatus(
@@ -69,7 +69,7 @@ def status(running: bool = False, reason: Reason | None = None, message: str | N
     )
 
 
-def checked(original: Callable[..., object], function: Callable[..., object], *bound: object) -> Callable[..., object]:
+def _checked(original: Callable[..., object], function: Callable[..., object], *bound: object) -> Callable[..., object]:
     """Let a function answer for one of Modal, but only to calls that fit the real signature.
 
     Mocks cannot check this themselves, because Modal wraps its functions.
@@ -83,21 +83,21 @@ def checked(original: Callable[..., object], function: Callable[..., object], *b
     return answer
 
 
-def mock_of(cls: type, **members: object) -> NonCallableMagicMock:
+def _mock_of(cls: type, **members: object) -> NonCallableMagicMock:
     """Mock an object of a class of Modal. Names that the real class does not have are refused."""
     mock = create_autospec(cls, instance=True, spec_set=True)
     for name, member in members.items():
         original = getattr(cls, name)
         if callable(original):
-            getattr(mock, name).side_effect = checked(original, member, mock)
+            getattr(mock, name).side_effect = _checked(original, member, mock)
         else:
             setattr(mock, name, member)
     return mock
 
 
-def machine(
+def _machine(
     object_id: str = "sb-1",
-    states: Sequence[SandboxStatus] = (status(running=True),),
+    states: Sequence[SandboxStatus] = (_status(running=True),),
     exit_codes: Sequence[int | Exception] = (),
 ) -> NonCallableMagicMock:
     """Mock a machine with these states, whose commands print two parts and end with these codes, then with 0."""
@@ -108,9 +108,9 @@ def machine(
         code = codes.pop(0) if codes else 0
         if isinstance(code, Exception):
             raise code
-        return mock_of(ContainerProcess, stdout=iter([b"one ", b"two"]), wait=lambda: code)
+        return _mock_of(ContainerProcess, stdout=iter([b"one ", b"two"]), wait=lambda: code)
 
-    sandbox = mock_of(
+    sandbox = _mock_of(
         modal.Sandbox,
         object_id=object_id,
         status=lambda: left.pop(0) if len(left) > 1 else left[0],
@@ -128,7 +128,7 @@ class Workspace:
     environment: str | None = None
     apps: dict[str, str] = field(default_factory=dict)
     machines: list[NonCallableMagicMock] = field(default_factory=list)
-    states: list[SandboxStatus] = field(default_factory=lambda: [status(), status(running=True)])
+    states: list[SandboxStatus] = field(default_factory=lambda: [_status(), _status(running=True)])
     storage: dict[str, datetime] = field(default_factory=dict)
     orders: list[dict[str, Any]] = field(default_factory=list)
     image_steps: list[object] = field(default_factory=list)
@@ -142,7 +142,7 @@ class Workspace:
         assert environment_name == self.environment
         if name not in self.apps and not create_if_missing:
             raise modal.exception.NotFoundError(name)
-        return mock_of(modal.App, app_id=self.apps.setdefault(name, f"ap-{len(self.apps)}"))
+        return _mock_of(modal.App, app_id=self.apps.setdefault(name, f"ap-{len(self.apps)}"))
 
     async def create(self, *command: str, **order: object) -> NonCallableMagicMock:
         """Answer `Sandbox.create`, which waits while no GPU is free."""
@@ -154,7 +154,7 @@ class Workspace:
         if self.refusals:
             raise self.refusals.pop(0)
         self.orders.append({"command": command, **order})
-        self.machines.append(machine(f"sb-{len(self.machines)}", self.states))
+        self.machines.append(_machine(f"sb-{len(self.machines)}", self.states))
         return self.machines[-1]
 
     def list_machines(self, *, app_id: str, tags: dict[str, str] | None) -> list[NonCallableMagicMock]:
@@ -174,7 +174,7 @@ class Workspace:
             assert version == 2  # only this version saves at once on request
             self.storage.setdefault(name, datetime.now(UTC))
         entries = [FileEntry("junit", FOLDER, 0, 0), FileEntry("junit/a.xml", FILE, 0, 11)]
-        return mock_of(
+        return _mock_of(
             modal.Volume,
             name=name,
             iterdir=lambda path, recursive: iter(entries),
@@ -185,7 +185,7 @@ class Workspace:
         """Answer `Volume.objects.list`."""
         assert environment_name == (self.environment or "")
         found = [name for name, made in self.storage.items() if created_before is None or made < created_before]
-        return [mock_of(modal.Volume, name=name) for name in found]
+        return [_mock_of(modal.Volume, name=name) for name in found]
 
     def delete_storage(self, name: str, *, allow_missing: bool, environment_name: str | None) -> None:
         """Answer `Volume.objects.delete`."""
@@ -200,7 +200,7 @@ class Workspace:
             if self.build_error:
                 raise self.build_error
 
-        image = mock_of(
+        image = _mock_of(
             modal.Image,
             object_id="im-1",
             build=build,
@@ -221,7 +221,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> Workspace:
         original = getattr(owner, name)
         # Some functions of the client are bound in a way that leaves `self` in their signature.
         bound = original.args if isinstance(original, functools.partial) else ()
-        monkeypatch.setattr(owner, name, checked(original, function, *bound))
+        monkeypatch.setattr(owner, name, _checked(original, function, *bound))
 
     @contextlib.contextmanager
     def enable_output() -> Iterator[None]:
@@ -336,14 +336,14 @@ class TestRent:
 
     def test_gives_up_when_no_gpu_is_free(self, provider: ModalProvider, fake: Workspace, pauses: list[float]) -> None:
         """After `start-timeout`, the job ends instead of waiting for an hour."""
-        fake.states = [status()]
+        fake.states = [_status()]
         with pytest.raises(NoMachineError, match="L4 or A10"):
             provider.rent(ORDER)
         assert sum(pauses) == ORDER.start_timeout
 
     def test_reports_machine_that_never_started(self, provider: ModalProvider, fake: Workspace) -> None:
         """The reason of Modal is shown."""
-        fake.states = [status(reason=Reason.SCHEDULING_TIMEOUT, message="no capacity")]
+        fake.states = [_status(reason=Reason.SCHEDULING_TIMEOUT, message="no capacity")]
         with pytest.raises(NoMachineError, match="no capacity"):
             provider.rent(ORDER)
 
@@ -359,7 +359,7 @@ class TestModalMachine:
 
     def test_passes_on_output_and_exit_code(self) -> None:
         """Output arrives in the parts in which it was sent."""
-        sandbox = machine(exit_codes=[3])
+        sandbox = _machine(exit_codes=[3])
         parts: list[bytes] = []
         assert ModalMachine(sandbox).execute(["make"], parts.append, limit=7) == 3
         assert parts == [b"one ", b"two"]
@@ -368,7 +368,7 @@ class TestModalMachine:
     @pytest.mark.parametrize("end", [-1, modal.exception.ConflictError("gone"), OSError("network")])
     def test_lost_contact_gives_no_exit_code(self, end: int | Exception) -> None:
         """An unknown end is never mistaken for an exit code."""
-        sandbox = machine(exit_codes=[end])
+        sandbox = _machine(exit_codes=[end])
         assert ModalMachine(sandbox).execute(["make"], lambda part: None, limit=7) is None
 
     @pytest.mark.parametrize(
@@ -383,16 +383,16 @@ class TestModalMachine:
     )
     def test_explains_end(self, reason: Reason, ending: Ending) -> None:
         """Modal's reasons become ours, and its message is kept."""
-        sandbox = machine(states=[status(reason=reason, message="why")])
+        sandbox = _machine(states=[_status(reason=reason, message="why")])
         assert ModalMachine(sandbox).gone() == Gone(ending, "why")
 
     def test_running_machine_is_not_gone(self) -> None:
         """No reason means that it still runs."""
-        assert ModalMachine(machine()).gone() is None
+        assert ModalMachine(_machine()).gone() is None
 
     def test_saves_files_before_end(self) -> None:
         """Files of the last seconds are saved, and the end is complete before they are read."""
-        sandbox = machine()
+        sandbox = _machine()
         ModalMachine(sandbox).give_back()
         save, end = sandbox.method_calls
         assert (save[0], save.args[-2:]) == ("exec", ("sync", "/frugal-jobs/output"))
@@ -400,7 +400,7 @@ class TestModalMachine:
 
     def test_failed_saving_is_reported_after_end(self) -> None:
         """The machine ends in any case, because it costs money."""
-        sandbox = machine(exit_codes=[1])
+        sandbox = _machine(exit_codes=[1])
         with pytest.raises(ProviderError, match="newest files"):
             ModalMachine(sandbox).give_back()
         sandbox.terminate.assert_called_once_with(wait=True)
@@ -435,7 +435,7 @@ class TestCleanUp:
             raise modal.exception.ConnectionError("lost")
 
         entries = iter([FileEntry("a", FILE, 0, 4)])
-        folder = mock_of(modal.Volume, iterdir=lambda path, recursive: entries, read_file=broken)
+        folder = _mock_of(modal.Volume, iterdir=lambda path, recursive: entries, read_file=broken)
         monkeypatch.setattr(modal.Volume, "from_name", lambda *args, **kwargs: folder)
         content = next(provider.saved_files(ORDER.name)).content
         with pytest.raises(ProviderError, match="lost"):
