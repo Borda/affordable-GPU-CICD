@@ -21,6 +21,8 @@ def test_gpu_list_accepts_commas_and_lines(text: str) -> None:
         pytest.param({"python": "3.12.1"}, "python", id="exact-python"),
         pytest.param({"cpu": 0}, "cpu", id="no-cpu"),
         pytest.param({"cpu": float("nan")}, "cpu", id="cpu-not-a-number"),
+        pytest.param({"cpu": float("inf")}, "cpu", id="endless-cpu"),
+        pytest.param({"memory": float("inf")}, "memory", id="endless-memory"),
         pytest.param({"memory": -1}, "memory", id="negative-memory"),
         pytest.param({"timeout": 0}, "timeout", id="no-time"),
         pytest.param({"timeout": 340}, "timeout plus start-timeout", id="longer-than-github-allows"),

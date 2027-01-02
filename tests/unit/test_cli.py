@@ -68,8 +68,21 @@ class TestRun:
         screen = capsys.readouterr().out
         assert "printed by the job" in log
         assert log.endswith("Passed.\n")
-        assert screen.startswith("::stop-commands::")
+        assert screen.startswith("\n::stop-commands::")
         assert "stop-commands" not in log
+
+    def test_accepts_part_of_cpu(self, jobs: list[Job], tmp_path: Path) -> None:
+        """Cores and memory do not have to be whole numbers."""
+        cli.main(["run", "--run", "true", "--cpu", "0.5", "--memory", "1.5", "--output", str(tmp_path / "out")])
+        assert (jobs[0].settings.cpu, jobs[0].settings.memory) == (0.5, 1.5)
+
+    def test_refuses_output_below_file(
+        self, jobs: list[Job], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A mistake in the path gives a message, not a traceback."""
+        (tmp_path / "file").touch()
+        assert cli.main(["run", "--run", "true", "--output", str(tmp_path / "file" / "out")]) == 2
+        assert "cannot create" in capsys.readouterr().err
 
     def test_refuses_existing_output(self, jobs: list[Job], tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         """Results of an earlier job are not overwritten."""
@@ -101,6 +114,12 @@ class TestCleanUp:
         assert cli.main(["clean-up", "--name", "gpu"]) == 2
         assert "run-id" in capsys.readouterr().err
 
+    def test_shortened_option_is_refused(self, provider: Provider) -> None:
+        """`--a` must not remove everything."""
+        with pytest.raises(SystemExit, match="2"):
+            cli.main(["clean-up", "--a"])
+        provider.remove_all.assert_not_called()
+
     def test_error_of_provider_is_one_line(self, provider: Provider, capsys: pytest.CaptureFixture[str]) -> None:
         """A wrong key gives a message, not a traceback."""
         provider.remove_all.side_effect = ProviderError("wrong key")
@@ -120,6 +139,12 @@ def test_project_has_same_name_everywhere(git: Callable[..., None], project: Pat
     """Clean-up on a developer's computer finds what a run on GitHub left behind."""
     git("remote", "add", "origin", address)
     assert cli.project_name(project, {}) == cli.project_name(project, {"GITHUB_REPOSITORY": "Some-Owner/Project"})
+
+
+def test_folders_without_address_are_different_projects(tmp_path: Path) -> None:
+    """Otherwise `clean-up --all` in one `demo` would remove the machines of the other."""
+    names = {cli.project_name(tmp_path / parent / "demo", {}) for parent in ("a", "b")}
+    assert len(names) == 2
 
 
 def test_connects_to_chosen_environment() -> None:

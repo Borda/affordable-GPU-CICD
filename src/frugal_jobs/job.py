@@ -169,18 +169,19 @@ def run_job(job: Job, provider: Provider, log: Log, clock: Callable[[], float] =
             log.say(f"Not sent, because they are missing, links or submodules: {shown} ({len(left_out)} in total)")
         order = job.order()
         provider.remove_old_files()
-        remove = True
+        remove = False  # until something is rented, a machine with this name belongs to another job
         try:
             log.say("Preparing the image.")
             provider.prepare(order)
             log.say(f"Waiting for {order.gpu_count} x {' or '.join(order.gpus)}.")
+            remove = True
             return _use_machine(job, provider, provider.rent(order), archive, log, clock)
         except SetupFailedError as error:
             return Result(Outcome.SETUP_FAILED, str(error))
         except NoMachineError as error:
             return Result(Outcome.NO_MACHINE, str(error))
         except AlreadyRunningError:
-            remove = False  # the machine belongs to another job, which must go on
+            remove = False  # that job must go on
             raise
         finally:
             if remove:
@@ -196,11 +197,15 @@ def _use_machine(
     if result is None:
         left = max(1, int(end - clock()))
         command = ("sh", f"{machine.root}/job/start.sh", str(left))
-        code = machine.execute(command, log.feed, job.environment())
+        # The script ends by itself. The longer limit is for a machine that no longer answers.
+        code = machine.execute(command, log.feed, left + RESERVE // 2, job.environment())
         log.finish_line()
         result = _result(machine, code, job.settings.timeout)
     try:
         machine.give_back()
+    except ProviderError as error:
+        log.say(f"Warning: {error}")  # files that were saved earlier are still there
+    try:
         for refused in save(provider.saved_files(job.name), job.output):
             log.say(f"Not saved: {refused}")
     except ProviderError as error:
@@ -252,7 +257,7 @@ def _result(machine: Machine, code: int | None, minutes: int) -> Result:
     word, _, rest = state.partition(" ") if asked == 0 else ("", "", "")
     if word == "timeout":
         return Result(Outcome.OUT_OF_TIME, f"Stopped during `{rest}`; the limit for all commands is {minutes} minutes.")
-    if code == 0 and state == "run 0":
+    if code == 0 and (word, rest) == ("run", "0"):
         return Result(Outcome.PASSED)
     if word == "install" and rest != "0":
         return Result(Outcome.INSTALL_FAILED, f"Exit code {rest}.")

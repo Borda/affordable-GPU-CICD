@@ -62,7 +62,7 @@ class TestWithoutGithubCommands:
         for screen in screens:
             with without_github_commands(screen, on_github=True):
                 print("::error::fake", file=screen)
-        words = [re.fullmatch(r"::stop-commands::(\w{64})\n::error::fake\n\n::\1::\n", s.getvalue()) for s in screens]
+        words = [re.fullmatch(r"\n::stop-commands::(\w{64})\n::error::fake\n\n::\1::\n", s.getvalue()) for s in screens]
         assert words[0][1] != words[1][1]
 
     def test_switches_commands_on_after_error(self) -> None:

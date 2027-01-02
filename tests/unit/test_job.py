@@ -42,19 +42,26 @@ class LocalMachine(Machine):
         shutil.copy(file, target)
 
     def execute(
-        self, command: Sequence[str], output: Callable[[bytes], object], env: Mapping[str, str] | None = None
+        self,
+        command: Sequence[str],
+        output: Callable[[bytes], object],
+        limit: int,
+        env: Mapping[str, str] | None = None,
     ) -> int | None:
         """Run a command. A lost machine gives no exit code."""
         if command[0] == "sh" and self.provider.interrupt:
             raise self.provider.interrupt
         if self.provider.lost:
             return None
+        if command[0] == "cat" and self.provider.half_answer:
+            output(self.provider.half_answer)
+            return None
         done = subprocess.run(  # noqa: S603
             command,
             env={"PATH": self.provider.path, **(env or {})},
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            timeout=90,
+            timeout=limit,
             check=False,
         )
         output(done.stdout)
@@ -67,6 +74,8 @@ class LocalMachine(Machine):
     def give_back(self) -> None:
         """Note that the machine was given back."""
         self.provider.events.append("give back")
+        if self.provider.refuse_give_back:
+            raise self.provider.refuse_give_back
 
 
 @dataclass
@@ -77,6 +86,8 @@ class LocalProvider(Provider):
     path: str
     lost: Gone | None = None
     interrupt: BaseException | None = None
+    half_answer: bytes = b""
+    refuse_give_back: ProviderError | None = None
     refuse_setup: ProviderError | None = None
     refuse_rent: ProviderError | None = None
     refuse_remove: ProviderError | None = None
@@ -230,6 +241,18 @@ class TestRunJob:
         assert run("true") == Result(outcome, "host failed")
         assert run.provider.events[-1] == "remove job 1-1, protected"
 
+    def test_saved_files_are_fetched_after_failed_end(self, run: Run) -> None:
+        """A problem at the end is reported, and costs neither the result nor the earlier files."""
+        run.provider.refuse_give_back = ProviderError("disk full")
+        assert run('echo kept > "$FRUGAL_JOBS_OUTPUT/a"').outcome is Outcome.PASSED
+        assert (run.output / "a").read_text(encoding="utf-8") == "kept\n"
+        assert "disk full" in run.screen.getvalue()
+
+    def test_contact_lost_while_reading_result_is_no_success(self, run: Run) -> None:
+        """Only a complete answer counts."""
+        run.provider.half_answer = b"run 0"
+        assert run("true").outcome is Outcome.LOST
+
     def test_wrong_number_of_gpus_stops_before_install(self, run: Run) -> None:
         """Tests for two GPUs could pass by skipping when there is only one."""
         result = run("true", install="echo installing", gpu_count=2)
@@ -237,17 +260,27 @@ class TestRunJob:
         assert "installing" not in run.screen.getvalue()
 
     @pytest.mark.parametrize(
-        ("attribute", "error", "outcome"),
+        ("attribute", "error", "outcome", "last"),
         [
-            ("refuse_setup", SetupFailedError("exit code 1"), Outcome.SETUP_FAILED),
-            ("refuse_rent", NoMachineError("none free"), Outcome.NO_MACHINE),
+            pytest.param(
+                "refuse_setup", SetupFailedError("exit code 1"), Outcome.SETUP_FAILED, "prepare", id="other-job-is-safe"
+            ),
+            pytest.param(
+                "refuse_rent",
+                NoMachineError("none free"),
+                Outcome.NO_MACHINE,
+                "remove job 1-1, protected",
+                id="half-started-machine-goes",
+            ),
         ],
     )
-    def test_refused_machine_is_result(self, run: Run, attribute: str, error: ProviderError, outcome: Outcome) -> None:
-        """Both happen in normal use, so they get a result, and a half-started machine is removed."""
+    def test_refused_machine_is_result(
+        self, run: Run, attribute: str, error: ProviderError, outcome: Outcome, last: str
+    ) -> None:
+        """Both happen in normal use. Before renting, a machine with this name can only belong to another job."""
         setattr(run.provider, attribute, error)
         assert run("true") == Result(outcome, str(error))
-        assert run.provider.events[-1] == "remove job 1-1, protected"
+        assert run.provider.events[-1] == last
 
     def test_running_job_with_same_name_is_left_alone(self, run: Run) -> None:
         """The clean-up would otherwise end the machine of the other job."""

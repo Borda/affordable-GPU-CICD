@@ -67,7 +67,8 @@ def project_name(project: Path, env: Mapping[str, str]) -> str:
         return env["GITHUB_REPOSITORY"].lower()
     address = _git(project, "remote", "get-url", "origin").rstrip("/").removesuffix(".git")
     found = re.search(r"[^/:]+/[^/]+$", address)
-    return (found.group() if found else project.resolve().name).lower()
+    # Without an address, the whole path keeps two folders with the same name apart.
+    return (found.group() if found else str(project.resolve())).lower()
 
 
 def job_name(name: str, run_id: str) -> str:
@@ -94,14 +95,16 @@ def default_run_id(env: Mapping[str, str]) -> str:
 
 def _parser() -> argparse.ArgumentParser:
     """Describe the command line. The defaults come from `Settings`."""
-    parser = argparse.ArgumentParser(prog="frugal-jobs", description="Run CI jobs on affordable rented machines.")
+    parser = argparse.ArgumentParser(
+        prog="frugal-jobs", description="Run CI jobs on affordable rented machines.", allow_abbrev=False
+    )
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
     shared = argparse.ArgumentParser(add_help=False)
     shared.add_argument("--project-dir", type=Path, default=Path(), help="folder of the project")
     shared.add_argument("--run-id", default="", help="name of this run; on GitHub the number of the run")
 
-    run = commands.add_parser("run", parents=[shared], help="run one job on a rented machine")
+    run = commands.add_parser("run", parents=[shared], allow_abbrev=False, help="run one job on a rented machine")
     for field in fields(Settings):
         option = f"--{field.name.replace('_', '-')}"
         if field.name == "run":
@@ -111,7 +114,10 @@ def _parser() -> argparse.ArgumentParser:
             run.add_argument(option, type=kind, default=field.default, help=f"{_HELP[field.name]} (%(default)r)")
     run.add_argument("--output", type=Path, default=Path("frugal-jobs-output"), help="new folder for log and files")
 
-    clean_up = commands.add_parser("clean-up", parents=[shared], help="list or remove what this project left behind")
+    # No short forms: `--a` must not remove everything.
+    clean_up = commands.add_parser(
+        "clean-up", parents=[shared], allow_abbrev=False, help="list or remove what this project left behind"
+    )
     clean_up.add_argument("--modal-environment", default="", help=_HELP["modal_environment"])
     what = clean_up.add_mutually_exclusive_group()
     what.add_argument("--name", default="", help="remove the machine and files of this job; needs --run-id or GitHub")
@@ -140,7 +146,10 @@ def _run(arguments: argparse.Namespace) -> int:
         commit=_git(arguments.project_dir, "rev-parse", "HEAD"),
     )
     provider = _provider(arguments)
-    arguments.output.mkdir(parents=True)
+    try:
+        arguments.output.mkdir(parents=True)
+    except OSError as error:
+        raise SettingError(f"output: cannot create {str(arguments.output)!r}: {error.strerror}") from error
     screen = sys.stdout
     # When GitHub asks this program to end, the machine must be removed first.
     signal.signal(signal.SIGTERM, signal.default_int_handler)

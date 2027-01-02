@@ -1,5 +1,6 @@
 """The settings of one job and the rules for valid values."""
 
+import math
 import re
 from dataclasses import dataclass
 
@@ -44,8 +45,8 @@ class Settings:
     python: str = "3.12"
     gpu: str = "L4, A10"
     gpu_count: int = 1
-    cpu: float = 4
-    memory: float = 16
+    cpu: float = 4.0
+    memory: float = 16.0
     timeout: int = 60
     start_timeout: int = 15
     args: str = ""
@@ -60,8 +61,8 @@ class Settings:
         known_form = all(re.fullmatch(r"[A-Za-z0-9-]+", gpu) for gpu in self.gpus)
         _require(bool(self.gpus) and known_form, "gpu", self.gpu, "GPU names separated by commas, such as L4, A10")
         _require(self.gpu_count >= 1, "gpu-count", self.gpu_count, "1 or more")
-        _require(self.cpu > 0, "cpu", self.cpu, "more than 0 cores")
-        _require(self.memory > 0, "memory", self.memory, "more than 0 GB")
+        _require(0 < self.cpu < math.inf, "cpu", self.cpu, "more than 0 cores")
+        _require(0 < self.memory < math.inf, "memory", self.memory, "more than 0 GB")
         _require(self.timeout >= 1, "timeout", self.timeout, "at least 1 minute")
         _require(self.start_timeout >= 1, "start-timeout", self.start_timeout, "at least 1 minute")
         total = self.timeout + self.start_timeout

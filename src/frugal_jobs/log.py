@@ -80,7 +80,8 @@ def without_github_commands(screen: TextIO, on_github: bool) -> Iterator[None]:
         yield
         return
     word = secrets.token_hex(32)
-    print(f"::stop-commands::{word}", file=screen, flush=True)
+    # The newline is for output of an earlier program that did not end its line: a command must start one.
+    print(f"\n::stop-commands::{word}", file=screen, flush=True)
     try:
         yield
     finally:

@@ -84,6 +84,24 @@ def _safe_path(name: str) -> PurePosixPath | None:
     return path
 
 
+def _write(target: Path, content: Iterable[bytes], most: int) -> int:
+    """Write a new file and return its size. A part of a file is removed, because it would look complete."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.touch(exist_ok=False)  # never replaces a file or follows a link
+    size = 0
+    try:
+        with target.open("wb") as output:
+            for block in content:
+                size += len(block)
+                if size > most:
+                    raise FilesError("too large")
+                output.write(block)
+    except BaseException:
+        target.unlink()
+        raise
+    return size
+
+
 def save(files: Iterable[SavedFile], folder: Path, max_files: int = MAX_FILES, max_bytes: int = MAX_BYTES) -> list[str]:
     """Save files from the machine in a folder that is new or empty.
 
@@ -103,24 +121,13 @@ def save(files: Iterable[SavedFile], folder: Path, max_files: int = MAX_FILES, m
         if saved >= max_files:
             refused.append(f"{file.name!r} and all after it: more than {max_files} files")
             break
-        target = folder / path
         try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with target.open("xb") as output:  # "x" never replaces a file or follows a link
-                for block in file.content:
-                    size += len(block)
-                    if size > max_bytes:
-                        raise FilesError(f"more than {max_bytes:,} bytes in total")
-                    output.write(block)
-        except FilesError as error:
-            target.unlink()
-            refused.append(f"{file.name!r} and all after it: {error}")
+            size += _write(folder / path, file.content, max_bytes - size)
+        except FilesError:
+            refused.append(f"{file.name!r} and all after it: more than {max_bytes:,} bytes in total")
             break
         except OSError as error:
             refused.append(f"{file.name!r}: {type(error).__name__}")
             continue
-        except BaseException:
-            target.unlink()  # a part of a file must not look like a complete one
-            raise
         saved += 1
     return refused

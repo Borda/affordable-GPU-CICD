@@ -1,5 +1,6 @@
 """Tests of the Modal provider against a small stand-in for Modal. No account and no network is used."""
 
+import asyncio
 import contextlib
 import functools
 import importlib
@@ -11,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import create_autospec
 
 import modal
 import pytest
@@ -24,7 +26,7 @@ from frugal_jobs.providers.base import (
     ProviderError,
     SetupFailedError,
 )
-from frugal_jobs.providers.modal import PATIENCE, ModalMachine, ModalProvider
+from frugal_jobs.providers.modal import ModalMachine, ModalProvider
 
 # Python 3.14 evaluates annotations late, which fails for those of Modal: its classes have a method called `list`.
 LAZY = {}
@@ -63,6 +65,7 @@ class FakeSandbox:
     states: list[SimpleNamespace] = field(default_factory=lambda: [status(), status(running=True)])
     exit_codes: list[int | Exception] = field(default_factory=list)
     commands: list[tuple[str, ...]] = field(default_factory=list)
+    limits: list[int] = field(default_factory=list)
     ended: bool = False
 
     def status(self) -> SimpleNamespace:
@@ -79,10 +82,11 @@ class FakeSandbox:
         self.ended = True
         return 137 if wait else None
 
-    def exec(self, *command: str, env: dict[str, str], text: bool) -> SimpleNamespace:
+    def exec(self, *command: str, env: dict[str, str], text: bool, timeout: int) -> SimpleNamespace:
         """Run a command that prints two parts."""
         assert not text
         self.commands.append(command)
+        self.limits.append(timeout)
         code = self.exit_codes.pop(0) if self.exit_codes else 0
         if isinstance(code, Exception):
             raise code
@@ -101,6 +105,8 @@ class FakeModal:
     image_steps: list[object] = field(default_factory=list)
     refusals: list[Exception] = field(default_factory=list)
     build_error: Exception | None = None
+    busy: bool = False
+    withdrawn: int = 0
 
     def lookup(self, name: str, *, environment_name: str | None, create_if_missing: bool) -> SimpleNamespace:
         """Stand in for `App.lookup`."""
@@ -109,8 +115,13 @@ class FakeModal:
             raise modal.exception.NotFoundError(name)
         return SimpleNamespace(app_id=self.apps.setdefault(name, f"ap-{len(self.apps)}"))
 
-    def create(self, *command: str, app: SimpleNamespace, tags: dict[str, str], **order: object) -> FakeSandbox:
-        """Stand in for `Sandbox.create`."""
+    async def create(self, *command: str, app: SimpleNamespace, tags: dict[str, str], **order: object) -> FakeSandbox:
+        """Stand in for `Sandbox.create`, which waits while no GPU is free."""
+        if self.busy:
+            try:
+                await asyncio.sleep(60)
+            finally:
+                self.withdrawn += 1
         if self.refusals:
             raise self.refusals.pop(0)
         self.orders.append({"command": command, **order})
@@ -183,7 +194,9 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeModal:
         yield
 
     stand_in(modal.App, "lookup", fake.lookup)
-    stand_in(modal.Sandbox, "create", fake.create)
+    create = SimpleNamespace(aio=modal.Sandbox.create)
+    stand_in(create, "aio", fake.create)
+    monkeypatch.setattr(modal.Sandbox, "create", create)
     stand_in(modal.Sandbox, "list", fake.list_machines)
     stand_in(modal.Volume, "from_name", fake.storage_folder)
     stand_in(modal.Image, "from_registry", fake.image)
@@ -205,7 +218,7 @@ def pauses() -> list[float]:
 @pytest.fixture
 def provider(fake: FakeModal, pauses: list[float]) -> ModalProvider:
     """Connect a project to the stand-in."""
-    return ModalProvider("owner/project", sleep=pauses.append)
+    return ModalProvider("owner/project", sleep=pauses.append, clock=lambda: sum(pauses))
 
 
 class TestNames:
@@ -242,9 +255,9 @@ class TestPrepare:
         ]
 
     def test_failed_setup_is_told_apart(self, provider: ModalProvider, fake: FakeModal) -> None:
-        """A failing command of the project is not a problem with Modal."""
-        fake.build_error = modal.exception.ImageBuildError("exit code 1\nmore", "im-1")
-        with pytest.raises(SetupFailedError, match=r"^exit code 1$"):
+        """A failing command of the project is not a problem with Modal, whose reason starts in the second line."""
+        fake.build_error = modal.exception.ImageBuildError("failed with the exception:\nno space", "im-1")
+        with pytest.raises(SetupFailedError, match=r"^failed with the exception: no space$"):
             provider.prepare(ORDER)
 
     def test_refused_key_says_what_to_check(self, provider: ModalProvider, fake: FakeModal) -> None:
@@ -274,11 +287,18 @@ class TestRent:
     def test_gives_up_when_modal_keeps_refusing(
         self, provider: ModalProvider, fake: FakeModal, pauses: list[float]
     ) -> None:
-        """Waiting has an end."""
+        """Waiting for Modal counts as waiting for a GPU."""
         fake.refusals = [modal.exception.ResourceExhaustedError("busy")] * 100
         with pytest.raises(NoMachineError, match="busy"):
             provider.rent(ORDER)
-        assert PATIENCE - 60 < sum(pauses) <= PATIENCE
+        assert sum(pauses) < ORDER.start_timeout
+
+    def test_order_is_withdrawn_when_no_gpu_is_free(self, fake: FakeModal) -> None:
+        """Modal would wait for 21 minutes, whatever `start-timeout` says."""
+        fake.busy = True
+        with pytest.raises(NoMachineError, match="L4 or A10"):
+            ModalProvider("owner/project").rent(replace(ORDER, start_timeout=1))
+        assert fake.withdrawn == 1
 
     def test_gives_up_when_no_gpu_is_free(
         self, provider: ModalProvider, monkeypatch: pytest.MonkeyPatch, pauses: list[float]
@@ -315,14 +335,15 @@ class TestModalMachine:
         """Output arrives in the parts in which it was sent."""
         sandbox.exit_codes = [3]
         parts: list[bytes] = []
-        assert ModalMachine(sandbox).execute(["make"], parts.append) == 3
+        assert ModalMachine(sandbox).execute(["make"], parts.append, limit=7) == 3
         assert parts == [b"one ", b"two"]
+        assert sandbox.limits == [7]
 
     @pytest.mark.parametrize("end", [-1, modal.exception.ConflictError("gone"), OSError("network")])
     def test_lost_contact_gives_no_exit_code(self, sandbox: FakeSandbox, end: int | Exception) -> None:
         """An unknown end is never mistaken for an exit code."""
         sandbox.exit_codes = [end]
-        assert ModalMachine(sandbox).execute(["make"], lambda part: None) is None
+        assert ModalMachine(sandbox).execute(["make"], lambda part: None, limit=7) is None
 
     @pytest.mark.parametrize(
         ("reason", "ending"),
@@ -348,6 +369,13 @@ class TestModalMachine:
         ModalMachine(sandbox).give_back()
         assert sandbox.commands[0][-2:] == ("sync", "/frugal-jobs/output")
         assert sandbox.commands[1] == ("terminate", "True")
+
+    def test_failed_saving_is_reported_after_end(self, sandbox: FakeSandbox) -> None:
+        """The machine ends in any case, because it costs money."""
+        sandbox.exit_codes = [1]
+        with pytest.raises(ProviderError, match="newest files"):
+            ModalMachine(sandbox).give_back()
+        assert sandbox.ended
 
 
 class TestCleanUp:
@@ -418,6 +446,15 @@ class TestCleanUp:
         assert [machine.ended for machine in workspace.machines] == [True, True, False]
         assert len(workspace.storage) == 3
         assert commands[0][1:] == ["-I", "-m", "modal", "app", "stop", provider.app_name, "--yes"]
+
+    def test_silent_stop_of_app_is_clear(
+        self, provider: ModalProvider, workspace: FakeModal, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A command that never answers gives a message, not a traceback."""
+        silent = create_autospec(subprocess.run, side_effect=subprocess.TimeoutExpired("modal", 1))
+        monkeypatch.setattr(subprocess, "run", silent)
+        with pytest.raises(ProviderError, match="no answer"):
+            provider.remove_all()
 
     def test_unused_project_has_nothing(self, provider: ModalProvider) -> None:
         """Without an app there is nothing to list or remove."""

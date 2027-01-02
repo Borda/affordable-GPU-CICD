@@ -100,8 +100,22 @@ class TestStartScript:
         assert (start.root / "output" / "late").read_text(encoding="utf-8") == "saved\n"
 
     def test_install_and_run_share_time(self, start: Start) -> None:
-        """Time used by `install` is missing for `run`."""
-        ended = start(f"sleep {HANG_LIMIT * 10}", install="sleep 2", limit=3)
+        """Time used by `install` is missing for `run`, which alone would fit."""
+        assert start("sleep 3", install="sleep 3", limit=4).state == "timeout run"
+
+    def test_time_limit_counts_for_install(self, start: Start) -> None:
+        """An endless `install` is stopped, and `run` does not start."""
+        ended = start("echo not-reached", install=f"sleep {HANG_LIMIT * 10}", limit=SHORT_LIMIT)
+        assert ended.state == "timeout install"
+        assert "not-reached" not in ended.output
+
+    def test_time_limit_ends_stubborn_program(self, start: Start) -> None:
+        """A program that ignores the request to stop is killed. The wait before that is shortened here."""
+        script = start.root / "job" / "start.sh"
+        text = script.read_text(encoding="utf-8")
+        assert "grace=10 " in text
+        script.write_text(text.replace("grace=10 ", "grace=1 "), encoding="utf-8")
+        ended = start("trap '' TERM; while :; do sleep 0.1; done", limit=SHORT_LIMIT)
         assert ended.state == "timeout run"
 
     def test_forgotten_background_program_does_not_hold_job(self, start: Start) -> None:

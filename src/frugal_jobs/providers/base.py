@@ -70,9 +70,16 @@ class Machine(ABC):
 
     @abstractmethod
     def execute(
-        self, command: Sequence[str], output: Callable[[bytes], object], env: Mapping[str, str] | None = None
+        self,
+        command: Sequence[str],
+        output: Callable[[bytes], object],
+        limit: int,
+        env: Mapping[str, str] | None = None,
     ) -> int | None:
-        """Run a command, pass on its output while it runs, and return its exit code, or nothing if it is unknown."""
+        """Run a command, pass on its output while it runs, and return its exit code, or nothing if it is unknown.
+
+        After `limit` seconds the command is given up, because a lost machine may never answer.
+        """
 
     @abstractmethod
     def gone(self) -> Gone | None:
@@ -80,12 +87,16 @@ class Machine(ABC):
 
     @abstractmethod
     def give_back(self) -> None:
-        """Save the files in `output/` and end the machine."""
+        """Save the files in `output/` and end the machine.
+
+        Raises:
+            ProviderError: The newest files may not be saved, or the machine may still run.
+        """
 
     def ask(self, *command: str) -> tuple[int | None, str]:
         """Run a short command and return its exit code and output."""
         parts: list[bytes] = []
-        code = self.execute(command, parts.append)
+        code = self.execute(command, parts.append, limit=120)
         return code, b"".join(parts).decode(errors="replace").strip()
 
 

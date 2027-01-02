@@ -1,6 +1,8 @@
 """Modal: every job gets its own Sandbox, in one lasting app for each project."""
 
+import asyncio
 import contextlib
+import functools
 import hashlib
 import os
 import re
@@ -8,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -16,6 +18,7 @@ from pathlib import Path
 os.environ["MODAL_IMAGE_BUILDER_VERSION"] = "2025.06"
 
 import modal  # noqa: E402
+from grpclib.exceptions import StreamTerminatedError  # noqa: E402
 
 from frugal_jobs.files import SavedFile  # noqa: E402
 from frugal_jobs.providers.base import (  # noqa: E402
@@ -37,8 +40,7 @@ RUN_SETUP = (
     "if command -v bash >/dev/null 2>&1; then bash -eo pipefail /frugal-jobs-setup.sh; "
     "else sh -e /frugal-jobs-setup.sh; fi"
 )
-#: How long to try again while Modal refuses new machines, and the pauses in between, in seconds.
-PATIENCE = 300
+#: Seconds to wait before trying again when Modal refuses a new machine.
 PAUSES = (5, 10, 20, 40, 60)
 OLD = timedelta(days=1)
 JOB_TAG = "frugal-jobs"
@@ -73,7 +75,8 @@ def _clear_errors() -> Iterator[None]:
             "Modal did not accept the key. Check MODAL_TOKEN_ID and MODAL_TOKEN_SECRET, "
             f"or sign in on your own computer with `modal setup`. Modal says: {error}"
         ) from error
-    except modal.exception.Error as error:
+    # The second one is a lost connection that the client gave up on, in its own words.
+    except (modal.exception.Error, StreamTerminatedError) as error:
         raise ProviderError(f"Modal reports {type(error).__name__}: {error}") from error
 
 
@@ -90,12 +93,20 @@ class ModalMachine(Machine):
             self._sandbox.filesystem.copy_from_local(file, target)
 
     def execute(
-        self, command: Sequence[str], output: Callable[[bytes], object], env: Mapping[str, str] | None = None
+        self,
+        command: Sequence[str],
+        output: Callable[[bytes], object],
+        limit: int,
+        env: Mapping[str, str] | None = None,
     ) -> int | None:
         """Run a command, pass on its output while it runs, and return its exit code, or nothing if it is unknown."""
         try:
-            # Bytes, because the client's own decoding stops at the first broken character.
-            process = self._sandbox.exec("sh", "-c", 'exec "$@" 2>&1', "sh", *command, env=dict(env or {}), text=False)
+            process = self._sandbox.exec(
+                *("sh", "-c", 'exec "$@" 2>&1', "sh", *command),
+                env=dict(env or {}),
+                text=False,  # the client's own decoding stops at the first broken character
+                timeout=limit,  # without it, the client asks a lost machine for the exit code forever
+            )
             for block in process.stdout:
                 output(block)
             code = process.wait()
@@ -116,28 +127,38 @@ class ModalMachine(Machine):
     def give_back(self) -> None:
         """Save the files in `output/` and end the machine."""
         # Saves at once. Without it, files from the last seconds would depend on Modal's own rhythm.
-        self.ask("sync", f"{self.root}/output")
+        code, answer = self.ask("sync", f"{self.root}/output")
         # Both suppressed errors mean that it ended by itself in the meantime.
         ended = (modal.exception.SandboxTimeoutError, modal.exception.SandboxTerminatedError)
         with _clear_errors(), contextlib.suppress(*ended):
             self._sandbox.terminate(wait=True)
+        if code != 0:
+            raise ProviderError(f"the newest files may be missing, because saving them failed: {answer or 'no answer'}")
 
 
 class ModalProvider(Provider):
     """One project's machines and files at Modal."""
 
-    def __init__(self, project: str, environment: str = "", sleep: Callable[[float], None] = time.sleep) -> None:
+    def __init__(
+        self,
+        project: str,
+        environment: str = "",
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         """Use the Modal account whose key is set on this computer.
 
         Args:
             project: Name of the project, such as `owner/repository`. It decides what belongs together.
             environment: Part of the Modal workspace to use; empty means Modal's default.
             sleep: Waits for a number of seconds.
+            clock: Tells the time in seconds.
         """
         # The hash keeps projects with similar names apart, so that cleaning up can never touch another one.
         self.app_name = f"frugal-jobs-{_readable(project, 28)}-{_short_hash(project, 8)}"
         self._environment = environment or None
         self._sleep = sleep
+        self._clock = clock
         self._image_id = ""
         if environment:
             os.environ["MODAL_ENVIRONMENT"] = environment  # for calls that have no argument for it
@@ -148,21 +169,32 @@ class ModalProvider(Provider):
     def _app(self, create: bool) -> modal.App:
         return modal.App.lookup(self.app_name, environment_name=self._environment, create_if_missing=create)
 
-    def _patiently(self, call: Callable[[], modal.Sandbox]) -> modal.Sandbox:
-        """Try again for a while when Modal refuses because too much is started at once."""
-        waited = attempt = 0
+    def _create(self, create: Callable[[], Awaitable[modal.Sandbox]], deadline: float) -> modal.Sandbox:
+        """Create a machine. Try again when Modal refuses because too much is started at once.
+
+        Raises:
+            TimeoutError: No machine was free before the deadline.
+        """
+
+        async def once() -> modal.Sandbox:
+            # Modal itself waits 21 minutes for a free GPU. When this is cancelled, it withdraws the order.
+            return await asyncio.wait_for(create(), deadline - self._clock())
+
+        attempt = 0
         while True:
             try:
-                return call()
+                return asyncio.run(once())
             except modal.exception.AlreadyExistsError as error:
                 raise AlreadyRunningError("A job with this name is running. Give each job its own `name`.") from error
             except modal.exception.ResourceExhaustedError as error:
                 pause = PAUSES[min(attempt, len(PAUSES) - 1)]
-                if waited + pause > PATIENCE:
-                    raise NoMachineError(f"Modal refused new machines for {waited} seconds: {error}") from error
+                if self._clock() + pause >= deadline:
+                    raise NoMachineError(
+                        f"Modal refused new machines for the whole `start-timeout`: {error}"
+                    ) from error
                 print(f"Modal refuses new machines at the moment, trying again in {pause} seconds: {error}")
                 self._sleep(pause)
-                waited, attempt = waited + pause, attempt + 1
+                attempt += 1
 
     def prepare(self, order: Order) -> None:
         """Prepare the image, including `setup`, and print the output while it runs."""
@@ -177,44 +209,46 @@ class ModalProvider(Provider):
             try:
                 image.build(self._app(create=True))
             except modal.exception.ImageBuildError as error:
-                raise SetupFailedError(str(error).splitlines()[0]) from error
+                raise SetupFailedError(" ".join(str(error).split())) from error
         self._image_id = image.object_id
 
     def rent(self, order: Order) -> Machine:
         """Rent a machine and wait until it runs."""
+        deadline = self._clock() + order.start_timeout
         with _clear_errors():
             app = self._app(create=True)
             storage = modal.Volume.from_name(
                 self._storage_name(order.name), environment_name=self._environment, create_if_missing=True, version=2
             )
             megabytes = int(order.memory * 1024)
-            sandbox = self._patiently(
-                lambda: modal.Sandbox.create(
-                    # The machine ends with this command, so its life is counted without the waiting before.
-                    "sleep",
-                    str(order.lifetime),
-                    app=app,
-                    name=f"{_readable(order.name, 48)}-{_short_hash(order.name, 12)}",
-                    tags={JOB_TAG: _short_hash(order.name, 12)},
-                    image=modal.Image.from_id(self._image_id),
-                    gpu=[f"{gpu}:{order.gpu_count}" for gpu in order.gpus],
-                    cpu=(min(1.0, order.cpu), order.cpu),
-                    memory=(min(2048, megabytes), megabytes),
-                    timeout=order.start_timeout + order.lifetime,
-                    volumes={f"{Machine.root}/output": storage},
-                )
+            create = functools.partial(
+                modal.Sandbox.create.aio,
+                # The machine ends with this command, so its life is counted without the waiting before.
+                "sleep",
+                str(order.lifetime),
+                app=app,
+                name=f"{_readable(order.name, 48)}-{_short_hash(order.name, 12)}",
+                tags={JOB_TAG: _short_hash(order.name, 12)},
+                image=modal.Image.from_id(self._image_id),
+                gpu=[f"{gpu}:{order.gpu_count}" for gpu in order.gpus],
+                cpu=(min(1.0, order.cpu), order.cpu),
+                memory=(min(2048, megabytes), megabytes),
+                timeout=order.start_timeout + order.lifetime,
+                volumes={f"{Machine.root}/output": storage},
             )
-            # Not `wait_until_ready`, because it waits without a limit while no machine is free.
-            for _ in range(order.start_timeout):
-                status = sandbox.status()
-                if status.termination_reason is not None:
-                    raise NoMachineError(
-                        f"Modal ended the machine before it was ready ({status.termination_reason_name}). "
-                        f"{status.message or ''}".strip()
-                    )
-                if status.is_running:
-                    return ModalMachine(sandbox)
-                self._sleep(1)
+            with contextlib.suppress(TimeoutError):
+                sandbox = self._create(create, deadline)
+                # Not `wait_until_ready`, because its own limit starts only when the machine has a place.
+                while self._clock() < deadline:
+                    status = sandbox.status()
+                    if status.termination_reason is not None:
+                        raise NoMachineError(
+                            f"Modal ended the machine before it was ready ({status.termination_reason_name}). "
+                            f"{status.message or ''}".strip()
+                        )
+                    if status.is_running:
+                        return ModalMachine(sandbox)
+                    self._sleep(1)
         minutes = order.start_timeout // 60
         raise NoMachineError(f"No {' or '.join(order.gpus)} was free within {minutes} minutes. A longer list helps.")
 
@@ -293,7 +327,10 @@ class ModalProvider(Provider):
         # The client library has no function for this, only the command. `-I` ignores files in the current folder.
         command = [sys.executable, "-I", "-m", "modal", "app", "stop", self.app_name, "--yes"]
         command += ["--env", self._environment] if self._environment else []
-        done = subprocess.run(command, capture_output=True, timeout=120, check=False)  # noqa: S603
+        try:
+            done = subprocess.run(command, capture_output=True, timeout=120, check=False)  # noqa: S603
+        except subprocess.TimeoutExpired as error:
+            raise ProviderError(f"cannot remove the app {self.app_name}: no answer within 2 minutes") from error
         if done.returncode:
             raise ProviderError(f"cannot remove the app {self.app_name}: {done.stderr.decode(errors='replace')}")
         return [*removed, f"app {self.app_name}"]

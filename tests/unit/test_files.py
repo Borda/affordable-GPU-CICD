@@ -1,5 +1,6 @@
 """Tests of the files that are sent to a machine and of those that come back."""
 
+import contextlib
 import sys
 import tarfile
 from collections.abc import Callable, Iterator
@@ -115,15 +116,24 @@ class TestSave:
         assert sorted(path.name for path in (tmp_path / "out").iterdir()) == kept
         assert len(refused) == 2 - len(kept)
 
-    def test_half_read_file_is_not_kept(self, tmp_path: Path) -> None:
-        """A lost connection leaves no file that looks complete."""
+    @pytest.mark.parametrize(
+        ("error", "handling"),
+        [
+            pytest.param(RuntimeError(), pytest.raises(RuntimeError), id="lost-connection"),
+            pytest.param(OSError(), contextlib.nullcontext(), id="full-disk"),
+        ],
+    )
+    def test_half_written_file_is_not_kept(
+        self, tmp_path: Path, error: Exception, handling: contextlib.AbstractContextManager[object]
+    ) -> None:
+        """No file stays that looks complete."""
 
         def broken() -> Iterator[bytes]:
             yield b"half"
-            raise RuntimeError
+            raise error
 
-        with pytest.raises(RuntimeError):
-            save([SavedFile("a", broken())], tmp_path / "out")
+        with handling:
+            assert save([SavedFile("a", broken())], tmp_path / "out") == ["'a': OSError"]
         assert list((tmp_path / "out").iterdir()) == []
 
     def test_refuses_folder_with_content(self, tmp_path: Path) -> None:
