@@ -48,7 +48,7 @@ jobs:
 
     steps:
       - name: 📥 Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
@@ -63,7 +63,7 @@ jobs:
           rm -rf test-outputs/pytest-output.log
 
       - name: 🐍 Install uv and set Python
-        uses: astral-sh/setup-uv@61cb8a9741eeb8a550a1b8544337180c0fc8476b # v7.2.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ inputs.python_version }}
           activate-environment: true
@@ -85,7 +85,7 @@ jobs:
 
       - name: 📤 Upload pytest output
         if: always() && steps.modal.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pytest-output
           path: ${{ inputs.project_dir }}/test-outputs/pytest-output.log
