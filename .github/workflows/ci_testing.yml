@@ -30,7 +30,7 @@ jobs:
           activate-environment: true
 
       - name: 📦 Install package and test dependencies
-        run: uv sync --locked --group tests
+        run: uv pip install -e . --group tests
 
       - name: 🧪 Run tests
         run: python -m pytest -v

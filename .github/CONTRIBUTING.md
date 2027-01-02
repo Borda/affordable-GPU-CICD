@@ -13,7 +13,7 @@ This guide is the master document for the project rules. [AGENTS.md](../AGENTS.m
 You need [uv](https://docs.astral.sh/uv/) and Python 3.11 or newer. You do not need a GPU or an account at a provider.
 
 ```bash
-uv sync --locked --group tests                # setup
+uv venv && uv pip install -e . --group tests  # setup
 uv run --no-sync pytest                       # tests and doctests, no GPU
 uvx pre-commit install                        # lint and format on every commit
 uvx pre-commit run --all-files                # the same by hand
@@ -114,7 +114,7 @@ These rules protect the people who use this project:
 - **In workflows, pass values to a script through `env`**, not with `${{ }}` inside `run`, and ask for the lowest permissions that work.
 - **Pin outside actions to a full commit**, with the version in a comment behind it.
 - **A new runtime dependency needs agreement first.**
-- **Pin every dependency to one version** in `pyproject.toml`, then run `uv lock`. The lock file `uv.lock` also fixes the packages behind them, with checksums. The examples are free of this, because they are made to be copied.
+- **Pin every dependency to one version** in `pyproject.toml`. There is no lock file in the repository. The examples are free of this, because they are made to be copied.
 
 ## Writing tests
 

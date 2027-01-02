@@ -221,5 +221,5 @@ test-outputs/
 .reports/
 .temp/
 
-# Lock file: an example to copy should not pin its users
-examples/**/uv.lock
+# Lock file: the versions are pinned in pyproject.toml
+uv.lock
