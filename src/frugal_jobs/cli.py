@@ -1,6 +1,5 @@
 """The command `frugal-jobs`."""
 
-import argparse
 import contextlib
 import os
 import re
@@ -8,37 +7,24 @@ import secrets
 import signal
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
-from dataclasses import fields
+from argparse import Action
+from collections.abc import Mapping
 from pathlib import Path
-from typing import TextIO, cast
+from typing import Any, TextIO, cast
+
+from jsonargparse import ArgumentParser, auto_cli
+from rich.console import Console
+from rich.text import Text
 
 from frugal_jobs import __version__
 from frugal_jobs.files import FilesError
 from frugal_jobs.job import Job, run_job
 from frugal_jobs.log import Log, without_github_commands
 from frugal_jobs.providers.base import Provider, ProviderError
-from frugal_jobs.settings import SettingError, Settings
+from frugal_jobs.settings import NotBlank, SettingError, Settings
 
 #: Exit codes: 1 means the job did not pass, 2 that it could not be started as asked.
 FAILED, WRONG_USE, CANCELLED = 1, 2, 130
-
-_HELP = {
-    "run": "commands to run; the job passes if they succeed",
-    "name": "name of the job, unique within one workflow run",
-    "install": "commands that install the project, before `run`",
-    "setup": "commands that prepare the image as root; kept between runs while they stay the same",
-    "image": "public Docker image to use instead of the default one with Python and uv",
-    "python": "Python version of the default image",
-    "gpu": "kinds of GPU, separated by commas, in order of preference",
-    "gpu_count": "number of GPUs",
-    "cpu": "most CPU cores that the job may use",
-    "memory": "most memory that the job may use, in GB",
-    "timeout": "minutes for `install` and `run` together",
-    "start_timeout": "minutes to wait for a GPU",
-    "args": "extra text for the commands, available as $FRUGAL_JOBS_ARGS",
-    "modal_environment": "environment of the Modal workspace; empty for its default",
-}
 
 
 def _git(project: Path, *command: str) -> str:
@@ -93,110 +79,135 @@ def default_run_id(env: Mapping[str, str]) -> str:
     return f"local-{secrets.token_hex(4)}"
 
 
-def _parser() -> argparse.ArgumentParser:
-    """Describe the command line. The defaults come from `Settings`."""
-    parser = argparse.ArgumentParser(
-        prog="frugal-jobs", description="Run CI jobs on affordable rented machines.", allow_abbrev=False
-    )
-    parser.add_argument("--version", action="version", version=__version__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    shared = argparse.ArgumentParser(add_help=False)
-    shared.add_argument("--project-dir", type=Path, default=Path(), help="folder of the project")
-    shared.add_argument("--run-id", default="", help="name of this run; on GitHub the number of the run")
+class _Parser(ArgumentParser):
+    """Spells options with dashes, like the inputs of a workflow."""
 
-    run = commands.add_parser("run", parents=[shared], allow_abbrev=False, help="run one job on a rented machine")
-    for field in fields(Settings):
-        option = f"--{field.name.replace('_', '-')}"
-        if field.name == "run":
-            run.add_argument(option, required=True, help=_HELP[field.name])
-        else:
-            kind = type(field.default)
-            run.add_argument(option, type=kind, default=field.default, help=f"{_HELP[field.name]} (%(default)r)")
-    run.add_argument("--output", type=Path, default=Path("frugal-jobs-output"), help="new folder for log and files")
-
-    # No short forms: `--a` must not remove everything.
-    clean_up = commands.add_parser(
-        "clean-up", parents=[shared], allow_abbrev=False, help="list or remove what this project left behind"
-    )
-    clean_up.add_argument("--modal-environment", default="", help=_HELP["modal_environment"])
-    what = clean_up.add_mutually_exclusive_group()
-    what.add_argument("--name", default="", help="remove the machine and files of this job; needs --run-id or GitHub")
-    what.add_argument("--all", action="store_true", help="remove everything of this project, also running jobs")
-    return parser
+    def add_argument(self, *names: str, **options: Any) -> Action:  # noqa: ANN401 - passed on unchanged
+        """Add an option."""
+        return super().add_argument(*(name.replace("_", "-") for name in names), **options)
 
 
-def _provider(arguments: argparse.Namespace) -> Provider:
+def _provider(project_dir: Path, modal_environment: str) -> Provider:
     """Connect to the provider. Imported late, because the import is slow and not needed for `--help`."""
-    from frugal_jobs.providers.modal import ModalProvider
-
-    return ModalProvider(project_name(arguments.project_dir, os.environ), arguments.modal_environment)
-
-
-def _run(arguments: argparse.Namespace) -> int:
-    """Run one job, with its log on the screen and in a file."""
-    settings = Settings(**{field.name: getattr(arguments, field.name) for field in fields(Settings)})
-    if arguments.output.exists():
-        raise SettingError(f"output: {str(arguments.output)!r} already exists. Expected a new folder.")
-    run_id = arguments.run_id or default_run_id(os.environ)
-    job = Job(
-        settings=settings,
-        name=job_name(settings.name, run_id),
-        project=arguments.project_dir.resolve(),
-        output=arguments.output / "files",
-        commit=_git(arguments.project_dir, "rev-parse", "HEAD"),
-    )
-    provider = _provider(arguments)
     try:
-        arguments.output.mkdir(parents=True)
+        from frugal_jobs.providers.modal import ModalProvider
+    except ModuleNotFoundError as error:
+        if error.name != "modal":
+            raise
+        raise ProviderError("the package for Modal is missing. Install `frugal-jobs[modal]`.") from error
+    return ModalProvider(project_name(project_dir, os.environ), modal_environment)
+
+
+def run(
+    *,
+    output: Path = Path("frugal-jobs-output"),
+    project_dir: Path = Path(),
+    run_id: str = "",
+    **settings: Any,  # noqa: ANN401 - the command line takes the options and their types from `Settings`
+) -> int:
+    """Run one job on a rented machine.
+
+    Args:
+        output: new folder for log and files
+        project_dir: folder of the project
+        run_id: name of this run; on GitHub the number of the run
+        settings: what to run and where
+    """
+    chosen = Settings(**settings)
+    if output.exists():
+        raise SettingError(f"output: {str(output)!r} already exists. Expected a new folder.")
+    run_id = run_id or default_run_id(os.environ)
+    job = Job(
+        settings=chosen,
+        name=job_name(chosen.name, run_id),
+        project=project_dir.resolve(),
+        output=output / "files",
+        commit=_git(project_dir, "rev-parse", "HEAD"),
+    )
+    provider = _provider(project_dir, chosen.modal_environment)
+    try:
+        output.mkdir(parents=True)
     except OSError as error:
-        raise SettingError(f"output: cannot create {str(arguments.output)!r}: {error.strerror}") from error
+        raise SettingError(f"output: cannot create {str(output)!r}: {error.strerror}") from error
     screen = sys.stdout
     # When GitHub asks this program to end, the machine must be removed first.
     signal.signal(signal.SIGTERM, signal.default_int_handler)
-    with (arguments.output / "log.txt").open("w", encoding="utf-8") as file:
+    with (output / "log.txt").open("w", encoding="utf-8") as file:
         log = Log(screen, file)
         # One stream for everything, because the client of the provider prints, too.
         with (
             without_github_commands(screen, bool(os.environ.get("GITHUB_ACTIONS"))),
             contextlib.redirect_stdout(cast(TextIO, log)),
         ):
-            log.say(f"Job {settings.name!r}, run {run_id!r}.")
+            log.say(f"Job {chosen.name!r}, run {run_id!r}.")
             try:
                 result = run_job(job, provider, log)
             finally:
                 log.finish_line()
-            log.say(str(result))
+            log.say(str(result), style="bold green" if result.passed else "bold red")
     return 0 if result.passed else FAILED
 
 
-def _clean_up(arguments: argparse.Namespace) -> int:
-    """List or remove what is left of this project."""
-    if arguments.name and not arguments.run_id and not os.environ.get("GITHUB_RUN_ID"):
-        raise SettingError("run-id: needed together with --name. The first line of the job's log shows it.")
-    provider = _provider(arguments)
-    if arguments.all:
-        found = [f"Removed {item}." for item in provider.remove_all()]
-    elif arguments.name:
-        run_id = arguments.run_id or default_run_id(os.environ)
-        found = [f"Removed {item}." for item in provider.remove(job_name(arguments.name, run_id))]
-    else:
-        found = [f"Found {item}." for item in provider.leftovers()]
-    print("\n".join(found or ["Nothing is left."]))
+def _show(word: str, items: list[str]) -> int:
+    """Print what was found or removed."""
+    print("\n".join(f"{word} {item}." for item in items) or "Nothing is left.")
     return 0
 
 
-def main(arguments: Sequence[str] | None = None) -> int:
+def list_leftovers(*, project_dir: Path = Path(), modal_environment: str = "") -> int:
+    """List what this project left behind, without changing it.
+
+    Args:
+        project_dir: folder of the project
+        modal_environment: environment of the Modal workspace; empty for its default
+    """
+    return _show("Found", _provider(project_dir, modal_environment).leftovers())
+
+
+def remove(*, name: NotBlank, run_id: str = "", project_dir: Path = Path(), modal_environment: str = "") -> int:
+    """Remove the machine and files of one job.
+
+    Args:
+        name: name of the job
+        run_id: name of its run, needed outside GitHub; the first line of the job's log shows it
+        project_dir: folder of the project
+        modal_environment: environment of the Modal workspace; empty for its default
+    """
+    if not run_id and not os.environ.get("GITHUB_RUN_ID"):
+        raise SettingError("run-id: needed outside GitHub. The first line of the job's log shows it.")
+    job = job_name(name, run_id or default_run_id(os.environ))
+    return _show("Removed", _provider(project_dir, modal_environment).remove(job))
+
+
+def remove_all(*, project_dir: Path = Path(), modal_environment: str = "") -> int:
+    """Remove everything of this project, also running jobs.
+
+    Args:
+        project_dir: folder of the project
+        modal_environment: environment of the Modal workspace; empty for its default
+    """
+    return _show("Removed", _provider(project_dir, modal_environment).remove_all())
+
+
+def main(arguments: list[str] | None = None) -> int:
     """Run the command and return its exit code.
 
     Examples:
-        >>> main(["run", "--run", "pytest", "--gpu-count", "0"])
+        >>> main(["run", "--run", "pytest", "--timeout", "350"])
         2
     """
-    parsed = _parser().parse_args(arguments)
     try:
-        return {"run": _run, "clean-up": _clean_up}[parsed.command](parsed)
+        return auto_cli(
+            {"run": run, "list": list_leftovers, "remove": remove, "remove-all": remove_all},
+            args=arguments,
+            as_positional=False,
+            parser_class=_Parser,
+            prog="frugal-jobs",
+            description="Run CI jobs on affordable rented machines.",
+            version=__version__,
+        )
     except (SettingError, FilesError, ProviderError) as error:
-        print(f"frugal-jobs: {error}", file=sys.stderr)
+        Console(stderr=True).print(Text(f"frugal-jobs: {error}", style="red"), soft_wrap=True)
         return WRONG_USE
     except KeyboardInterrupt:
         print("frugal-jobs: cancelled", file=sys.stderr)

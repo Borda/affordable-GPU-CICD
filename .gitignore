@@ -221,5 +221,5 @@ test-outputs/
 .reports/
 .temp/
 
-# Lock file: a template should not pin its users
-uv.lock
+# Lock file: an example to copy should not pin its users
+examples/**/uv.lock

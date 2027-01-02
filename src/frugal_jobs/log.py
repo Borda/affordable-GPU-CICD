@@ -8,6 +8,9 @@ import secrets
 from collections.abc import Iterator
 from typing import TextIO
 
+from rich.console import Console
+from rich.text import Text
+
 _ESCAPE_SEQUENCE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
 _CONTROL_CHARACTER = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
@@ -32,6 +35,7 @@ class Log(io.TextIOBase):
     def __init__(self, screen: TextIO, file: TextIO) -> None:
         """Send everything to both targets."""
         self._targets = (screen, file)
+        self._console = Console(file=screen)
         self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         self._rest = ""
 
@@ -53,10 +57,13 @@ class Log(io.TextIOBase):
                 target.flush()
         return len(text)
 
-    def say(self, text: str) -> None:
-        """Add a line of our own."""
+    def say(self, text: str, style: str = "bold") -> None:
+        """Add a line of our own. A terminal shows it in this style, apart from the output of the machine."""
         self.finish_line()
-        self.write(f"{text}\n")
+        line = plain(text)
+        self._console.print(Text(line, style=style), soft_wrap=True)
+        self._targets[1].write(f"{line}\n")
+        self._targets[1].flush()
 
     def finish_line(self) -> None:
         """Show an unfinished last line."""

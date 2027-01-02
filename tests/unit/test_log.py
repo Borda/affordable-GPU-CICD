@@ -20,6 +20,17 @@ class TestLog:
         log.say("from us")
         assert screen.getvalue() == file.getvalue() == "from the machine\nfrom us\n"
 
+    def test_own_lines_stand_out_in_terminal_only(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Square brackets and long lines stay as they are, and the file has no colours."""
+        monkeypatch.setenv("TERM", "xterm")
+        monkeypatch.delenv("NO_COLOR", raising=False)
+        screen, file = io.StringIO(), io.StringIO()
+        screen.isatty = lambda: True
+        line = "[red] " + "word " * 50 + "end"
+        Log(screen, file).say(line, style="bold")
+        assert screen.getvalue() == f"\x1b[1m{line}\x1b[0m\n"
+        assert file.getvalue() == f"{line}\n"
+
     @pytest.mark.parametrize(
         ("parts", "shown"),
         [

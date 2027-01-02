@@ -3,72 +3,78 @@
 import math
 import re
 from dataclasses import dataclass
+from typing import TypeAlias
+
+from jsonargparse.typing import PositiveInt, restricted_number_type, restricted_string_type
 
 #: GitHub ends any job after 6 hours, so waiting and working together must stay below that.
 MAX_MINUTES = 345
+
+# Checked by the command line. `mypy` cannot look into types that are made at run time.
+Amount: TypeAlias = restricted_number_type("Amount", float, [(">", 0), ("<", math.inf)])  # type: ignore[valid-type]
+NotBlank: TypeAlias = restricted_string_type("NotBlank", r"\s*\S")  # type: ignore[valid-type]
+ImageAddress: TypeAlias = restricted_string_type("ImageAddress", r"\S*\Z")  # type: ignore[valid-type]
+PythonVersion: TypeAlias = restricted_string_type("PythonVersion", r"3\.\d{1,2}\Z")  # type: ignore[valid-type]
+#: Names separated by commas, or one on each line.
+GpuNames: TypeAlias = restricted_string_type("GpuNames", r"\s*[A-Za-z0-9-]+(\s*[,\n]\s*[A-Za-z0-9-]+)*[\s,]*\Z")  # type: ignore[valid-type]
 
 
 class SettingError(ValueError):
     """A setting has a value that cannot work. The message names the setting, the value and what is valid."""
 
 
-def _require(valid: bool, setting: str, value: object, expected: str) -> None:
-    """Raise an error that a user can act on, unless the value is valid."""
-    if not valid:
-        raise SettingError(f"{setting}: {value!r} is not valid. Expected {expected}.")
-
-
-def split_list(text: str) -> tuple[str, ...]:
-    """Split a list setting, which uses commas or one item per line.
-
-    Examples:
-        >>> split_list("L4, A10")
-        ('L4', 'A10')
-    """
-    return tuple(item.strip() for item in re.split(r"[,\n]", text) if item.strip())
-
-
 @dataclass(frozen=True, kw_only=True)
 class Settings:
     """Everything a project can choose for one job.
+
+    The command line takes the options, their descriptions and the rules for valid values from here. It checks the
+    types, so that a wrong value is refused before a machine costs money. Python itself does not check them.
+
+    Attributes:
+        run: commands to run; the job passes if they succeed
+        name: name of the job, unique within one workflow run
+        install: commands that install the project, before `run`
+        setup: commands that prepare the image as root; kept between runs while they stay the same
+        image: public Docker image to use instead of the default one with Python and uv
+        python: Python version of the default image
+        gpu: kinds of GPU, separated by commas, in order of preference
+        gpu_count: number of GPUs
+        cpu: most CPU cores that the job may use
+        memory: most memory that the job may use, in GB
+        timeout: minutes for `install` and `run` together
+        start_timeout: minutes to wait for a GPU
+        args: extra text for the commands, available as $FRUGAL_JOBS_ARGS
+        modal_environment: environment of the Modal workspace; empty for its default
 
     Examples:
         >>> Settings(run="pytest", gpu="L4, A10").gpus
         ('L4', 'A10')
     """
 
-    run: str
-    name: str = "job"
+    run: NotBlank
+    name: NotBlank = "job"
     install: str = ""
     setup: str = ""
-    image: str = ""
-    python: str = "3.12"
-    gpu: str = "L4, A10"
-    gpu_count: int = 1
-    cpu: float = 4.0
-    memory: float = 16.0
-    timeout: int = 60
-    start_timeout: int = 15
+    image: ImageAddress = ""
+    python: PythonVersion = "3.12"
+    gpu: GpuNames = "L4, A10"
+    gpu_count: PositiveInt = 1
+    cpu: Amount = 4.0
+    memory: Amount = 16.0
+    timeout: PositiveInt = 60
+    start_timeout: PositiveInt = 15
     args: str = ""
     modal_environment: str = ""
 
     def __post_init__(self) -> None:
-        """Refuse values that could only fail later, on a machine that already costs money."""
-        _require(bool(self.run.strip()), "run", self.run, "at least one command")
-        _require(bool(self.name.strip()), "name", self.name, "a name")
-        _require(not re.search(r"\s", self.image), "image", self.image, "the address of one public Docker image")
-        _require(bool(re.fullmatch(r"3\.\d{1,2}", self.python)), "python", self.python, "a version such as 3.12")
-        known_form = all(re.fullmatch(r"[A-Za-z0-9-]+", gpu) for gpu in self.gpus)
-        _require(bool(self.gpus) and known_form, "gpu", self.gpu, "GPU names separated by commas, such as L4, A10")
-        _require(self.gpu_count >= 1, "gpu-count", self.gpu_count, "1 or more")
-        _require(0 < self.cpu < math.inf, "cpu", self.cpu, "more than 0 cores")
-        _require(0 < self.memory < math.inf, "memory", self.memory, "more than 0 GB")
-        _require(self.timeout >= 1, "timeout", self.timeout, "at least 1 minute")
-        _require(self.start_timeout >= 1, "start-timeout", self.start_timeout, "at least 1 minute")
+        """Check the one rule that needs two settings."""
         total = self.timeout + self.start_timeout
-        _require(total <= MAX_MINUTES, "timeout plus start-timeout", total, f"at most {MAX_MINUTES} minutes")
+        if total > MAX_MINUTES:
+            raise SettingError(
+                f"timeout plus start-timeout: {total} is not valid. Expected at most {MAX_MINUTES} minutes."
+            )
 
     @property
     def gpus(self) -> tuple[str, ...]:
         """The GPU names, in order of preference."""
-        return split_list(self.gpu)
+        return tuple(re.findall(r"[A-Za-z0-9-]+", self.gpu))

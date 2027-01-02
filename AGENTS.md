@@ -26,7 +26,7 @@ Configuration outranks documentation. If `pyproject.toml`, `.pre-commit-config.y
 ## Commands
 
 ```bash
-uv venv && uv pip install -e . --group tests  # setup
+uv sync --locked --group tests                # setup
 uv run --no-sync pytest                       # CPU tests and doctests
 (cd examples/python && uv venv && uv pip install -e . --group tests && uv run --no-sync pytest)  # the example
 pre-commit run --all-files                    # lint and format, needs Python 3.10+
@@ -59,7 +59,7 @@ uv run --only-group docs mkdocs build --strict  # docs site
 - **A machine's output and files are untrusted**, also file names.
 - **Type hints and a docstring** on every function, compatible with the `requires-python` minimum. Comments say why, and stale ones are corrected.
 - **No bare `except:`**; a last-resort `except Exception` needs a comment with its reason.
-- **No new runtime dependency** without agreement. The example package has none; test tools go in the `tests` dependency group.
+- **No new runtime dependency** without agreement, and every dependency pinned to one version, with `uv.lock` updated by `uv lock`. The example package has none; test tools go in the `tests` dependency group.
 
 ## Tests
 

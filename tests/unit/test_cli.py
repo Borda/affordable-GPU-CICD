@@ -1,7 +1,7 @@
 """Tests of the command `frugal-jobs`, without a provider."""
 
 import signal
-from argparse import Namespace
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from unittest.mock import create_autospec
@@ -71,6 +71,18 @@ class TestRun:
         assert screen.startswith("\n::stop-commands::")
         assert "stop-commands" not in log
 
+    @pytest.mark.parametrize("text", ["true", "3.10", "null", "{a: b}", "\necho a\necho 'b'\n", "pyproject.toml"])
+    def test_text_is_not_interpreted(self, jobs: list[Job], tmp_path: Path, text: str) -> None:
+        """Commands that look like a number, a list or a file name arrive unchanged."""
+        cli.main(["run", "--run", text, "--args", text, "--output", str(tmp_path / "out")])
+        assert (jobs[0].settings.run, jobs[0].settings.args) == (text, text)
+
+    @pytest.mark.parametrize("text", ["L4, A10", "L4\nA10\n", "L4,A10,"])
+    def test_gpu_list_accepts_commas_and_lines(self, jobs: list[Job], tmp_path: Path, text: str) -> None:
+        """A list keeps its order, whichever way it is written."""
+        cli.main(["run", "--run", "true", "--gpu", text, "--output", str(tmp_path / "out")])
+        assert jobs[0].settings.gpus == ("L4", "A10")
+
     def test_accepts_part_of_cpu(self, jobs: list[Job], tmp_path: Path) -> None:
         """Cores and memory do not have to be whole numbers."""
         cli.main(["run", "--run", "true", "--cpu", "0.5", "--memory", "1.5", "--output", str(tmp_path / "out")])
@@ -91,13 +103,13 @@ class TestRun:
         assert jobs == []
 
 
-class TestCleanUp:
-    """`frugal-jobs clean-up`."""
+class TestLeftovers:
+    """`frugal-jobs list`, `remove` and `remove-all`."""
 
-    def test_only_lists_by_default(self, provider: Provider, capsys: pytest.CaptureFixture[str]) -> None:
-        """Without an option nothing is removed."""
+    def test_list_changes_nothing(self, provider: Provider, capsys: pytest.CaptureFixture[str]) -> None:
+        """Looking is safe."""
         provider.leftovers.return_value = ["machine sb-1"]
-        assert cli.main(["clean-up"]) == 0
+        assert cli.main(["list"]) == 0
         assert capsys.readouterr().out == "Found machine sb-1.\n"
         assert [call[0] for call in provider.method_calls] == ["leftovers"]
 
@@ -106,25 +118,43 @@ class TestCleanUp:
         monkeypatch.setenv("GITHUB_RUN_ID", "55")
         monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "3")
         provider.remove.return_value = []
-        cli.main(["clean-up", "--name", "gpu"])
+        cli.main(["remove", "--name", "gpu"])
         provider.remove.assert_called_once_with("gpu 55-3")
 
     def test_job_without_run_is_refused(self, provider: Provider, capsys: pytest.CaptureFixture[str]) -> None:
         """Elsewhere a guess would silently find nothing."""
-        assert cli.main(["clean-up", "--name", "gpu"]) == 2
+        assert cli.main(["remove", "--name", "gpu"]) == 2
         assert "run-id" in capsys.readouterr().err
 
-    def test_shortened_option_is_refused(self, provider: Provider) -> None:
-        """`--a` must not remove everything."""
+    @pytest.mark.parametrize("arguments", [["remove-a"], ["remove"], ["remove", "--name", ""], ["remove", "--all"]])
+    def test_only_full_command_removes_everything(
+        self, provider: Provider, monkeypatch: pytest.MonkeyPatch, arguments: list[str]
+    ) -> None:
+        """A shortened or half command does nothing, also when short options are allowed on this computer."""
+        monkeypatch.setenv("JSONARGPARSE_ALLOW_ABBREV", "true")
         with pytest.raises(SystemExit, match="2"):
-            cli.main(["clean-up", "--a"])
-        provider.remove_all.assert_not_called()
+            cli.main(arguments)
+        assert provider.method_calls == []
+
+    def test_removes_everything(self, provider: Provider, capsys: pytest.CaptureFixture[str]) -> None:
+        """What was there is shown."""
+        provider.remove_all.return_value = ["machine sb-1", "app demo"]
+        assert cli.main(["remove-all"]) == 0
+        assert capsys.readouterr().out == "Removed machine sb-1.\nRemoved app demo.\n"
 
     def test_error_of_provider_is_one_line(self, provider: Provider, capsys: pytest.CaptureFixture[str]) -> None:
         """A wrong key gives a message, not a traceback."""
         provider.remove_all.side_effect = ProviderError("wrong key")
-        assert cli.main(["clean-up", "--all"]) == 2
+        assert cli.main(["remove-all"]) == 2
         assert capsys.readouterr().err == "frugal-jobs: wrong key\n"
+
+
+def test_missing_provider_package_is_named(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """Somebody who installed no extra learns which one to add."""
+    monkeypatch.delitem(sys.modules, "frugal_jobs.providers.modal", raising=False)
+    monkeypatch.setitem(sys.modules, "modal", None)
+    assert cli.main(["list"]) == 2
+    assert "Install `frugal-jobs[modal]`" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -149,5 +179,5 @@ def test_folders_without_address_are_different_projects(tmp_path: Path) -> None:
 
 def test_connects_to_chosen_environment() -> None:
     """The real connection is made with the name of the project, and needs no network yet."""
-    provider = cli._provider(Namespace(project_dir=Path(), modal_environment=""))
+    provider = cli._provider(Path(), "")
     assert provider.app_name.startswith("frugal-jobs-")

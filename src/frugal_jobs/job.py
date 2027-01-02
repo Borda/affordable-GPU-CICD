@@ -146,7 +146,7 @@ def _remove(job: Job, provider: Provider, log: Log) -> None:
         except ProviderError as error:
             log.say(
                 f"Warning: the clean-up failed, so a machine may run for up to {job.settings.timeout} more minutes. "
-                f"`frugal-jobs clean-up` shows what is left. {error}"
+                f"`frugal-jobs list` shows what is left. {error}"
             )
 
 
